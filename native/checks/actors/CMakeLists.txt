@@ -5,7 +5,7 @@ include(${NSHVC_ROOT}/cmake/NshvcGame.cmake)
 set(game ${CMAKE_CURRENT_SOURCE_DIR}/../../aladdin)
 # the whole game but its entry (system/main.c): the kinds' code reaches every area
 file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS ${game}/src/*.c)
-list(FILTER game_sources EXCLUDE REGEX "/src/system/main\\.c$")
+list(FILTER game_sources EXCLUDE REGEX "/src/system/(main|launch_continue)\\.c$")
 # the game's state outside the actors, as C initialisers, from state.h (make_state_csv.py's CSV, made afresh)
 find_program(PYTHON3 python3 REQUIRED)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/world_fields.inc
