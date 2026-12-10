@@ -23,6 +23,9 @@ static const uint16_t k_ctl[CONTROLS_BUTTONS] = {
 
 static uint8_t key_of[CONTROLS_BUTTONS];
 static uint16_t ctl_of[CONTROLS_BUTTONS];
+/* Saved and live maps normally match. Launch remaps affect only the live pair. */
+static uint8_t saved_keys[CONTROLS_BUTTONS];
+static uint16_t saved_ctl[CONTROLS_BUTTONS];
 static int ready;
 static int source;
 RUNAHEAD_KEEP(source)
@@ -34,6 +37,8 @@ static void start(void)
     if (!ready) {
         memcpy(key_of, k_keys, sizeof key_of);
         memcpy(ctl_of, k_ctl, sizeof ctl_of);
+        memcpy(saved_keys, key_of, sizeof key_of);
+        memcpy(saved_ctl, ctl_of, sizeof ctl_of);
         ready = 1;
     }
 }
@@ -210,35 +215,53 @@ void controls_swallow(uint16_t held) { swallowed = held; }
 int controls_key(int b) { start(); return key_of[b]; }
 uint16_t controls_ctl(int b) { start(); return ctl_of[b]; }
 
-void controls_rebind_key(int b, int key)
+static void bind_key(uint8_t *keys, int b, int key)
 {
     int j;
 
-    start();
-    if (key_of[b] == key)
+    if (keys[b] == key)
         return;
     for (j = 0; j < CONTROLS_BUTTONS; j++)
-        if (j != b && key_of[j] == key) {
-            key_of[j] = key_of[b];
+        if (j != b && keys[j] == key) {
+            keys[j] = keys[b];
             break;
         }
-    key_of[b] = (uint8_t)key;
+    keys[b] = (uint8_t)key;
+}
+
+static void bind_ctl(uint16_t *buttons, int b, uint16_t ctl)
+{
+    int j;
+
+    if (buttons[b] == ctl)
+        return;
+    for (j = 0; j < CONTROLS_BUTTONS; j++)
+        if (j != b && buttons[j] == ctl) {
+            buttons[j] = buttons[b];
+            break;
+        }
+    buttons[b] = ctl;
+}
+
+int controls_saved_key(int b) { start(); return saved_keys[b]; }
+uint16_t controls_saved_ctl(int b) { start(); return saved_ctl[b]; }
+
+void controls_launch_key(int b, int key) { start(); bind_key(key_of, b, key); }
+void controls_launch_ctl(int b, uint16_t ctl) { start(); bind_ctl(ctl_of, b, ctl); }
+
+void controls_rebind_key(int b, int key)
+{
+    controls_launch_key(b, key);
+    bind_key(saved_keys, b, key);
 }
 
 void controls_rebind_ctl(int b, uint16_t ctl)
 {
-    int j;
-
-    start();
-    if (ctl_of[b] == ctl)
-        return;
-    for (j = 0; j < CONTROLS_BUTTONS; j++)
-        if (j != b && ctl_of[j] == ctl) {
-            ctl_of[j] = ctl_of[b];
-            break;
-        }
-    ctl_of[b] = ctl;
+    controls_launch_ctl(b, ctl);
+    bind_ctl(saved_ctl, b, ctl);
 }
+
+int controls_button_valid(uint16_t ctl) { return ctl && !(ctl & (ctl - 1)); }
 
 int controls_key_reserved(int key) { return key < 0x08 || key > 0xFE || key == 0x1B || key == 0x09 || key == 0x7A || key == 0x7B; }
 
@@ -247,7 +270,7 @@ int controls_valid(const uint8_t keys[CONTROLS_BUTTONS], const uint16_t ctl[CONT
     int i, j;
 
     for (i = 0; i < CONTROLS_BUTTONS; i++) {
-        if (controls_key_reserved(keys[i]) || !ctl[i] || (ctl[i] & (ctl[i] - 1)))
+        if (controls_key_reserved(keys[i]) || !controls_button_valid(ctl[i]))
             return 0;
         for (j = 0; j < i; j++)
             if (keys[j] == keys[i] || ctl[j] == ctl[i])
@@ -258,6 +281,8 @@ int controls_valid(const uint8_t keys[CONTROLS_BUTTONS], const uint16_t ctl[CONT
 
 void controls_set(const uint8_t keys[CONTROLS_BUTTONS], const uint16_t ctl[CONTROLS_BUTTONS])
 {
+    memcpy(saved_keys, keys, sizeof saved_keys);
+    memcpy(saved_ctl, ctl, sizeof saved_ctl);
     memcpy(key_of, keys, sizeof key_of);
     memcpy(ctl_of, ctl, sizeof ctl_of);
     ready = 1;
