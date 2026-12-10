@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "audio/sound.h"
 #include "host.h"
 #include "nshvc/nshvc.h"
 #include "system/launch_continue.h"
@@ -53,6 +54,7 @@ int launch_continue(void)
     qsort(slots, (size_t)count, sizeof *slots, newest_first);
     for (int i = 0; i < count; i++) {
         if (saves_load(slots[i].slot)) {
+            SoundSetsLoad();  /* skipped with the logo; precedes the snapshot restore at the next update */
             fprintf(stderr, "continue: loaded slot %d\n", slots[i].slot + 1);
             return 1;
         }

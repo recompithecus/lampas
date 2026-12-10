@@ -33,6 +33,7 @@ typedef struct {
 } MusicCommand;
 
 void music_tick(void);
+void music_start(const SoundData *data);
 
 /* the snapshot (system/snapshot.c): the driver's state, `MUSIC_SNAPSHOT_BYTES` of it (the Driver and the tick phase, the
    engine's sample handles left out); save: 1 on success; load: the state is put in at the audio code's next sample and every
