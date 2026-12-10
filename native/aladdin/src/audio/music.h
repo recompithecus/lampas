@@ -17,6 +17,7 @@ enum {
     MUSIC_START = 1,    /* the driver starts on this data, kept by the game thread unchanged from then on */
     MUSIC_COMMAND,      /* a command */
     MUSIC_UPLOAD,       /* blocks into the sound data: at, length (16 bits each, low first), the bytes; repeated */
+    MUSIC_OUTPUT,       /* kind, music enabled (0/1); applies to this process, never a slot */
     MUSIC_RESTORE       /* a snapshot's sound state in parts: kind, last (1 on the last part), at (32 bits), the bytes */
 };
 
@@ -34,6 +35,7 @@ typedef struct {
 
 void music_tick(void);
 void music_start(const SoundData *data);
+void music_set_enabled(int on);          /* game thread; can be set before driver startup */
 
 /* the snapshot (system/snapshot.c): the driver's state, `MUSIC_SNAPSHOT_BYTES` of it (the Driver and the tick phase, the
    engine's sample handles left out); save: 1 on success; load: the state is put in at the audio code's next sample and every

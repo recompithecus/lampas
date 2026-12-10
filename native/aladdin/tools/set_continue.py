@@ -18,9 +18,10 @@ def main():
     if len(data) == 39 and data[:2] == bytes((39, 1)):
         data[:2] = bytes((40, 2))
         data.append(0)
-    elif len(data) != 40 or data[:2] != bytes((40, 2)) or data[-1] > 1:
+    elif not ((len(data) == 40 and data[:2] == bytes((40, 2))) or
+              (len(data) == 41 and data[:2] == bytes((41, 3)) and data[40] <= 1)) or data[39] > 1:
         parser.error("unknown options format; not changed")
-    data[-1] = int(args.value == "on")
+    data[39] = int(args.value == "on")
     with NamedTemporaryFile(dir=path.parent, delete=False) as f:
         tmp = Path(f.name)
     try:

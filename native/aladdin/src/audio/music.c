@@ -37,6 +37,10 @@ void music_take(const uint8_t *m, uint32_t size)
         samples = 0;
         break;
     }
+    case MUSIC_OUTPUT:
+        if (size == 2)
+            driver_music_enabled(m[1] != 0);
+        break;
     case MUSIC_COMMAND: {
         MusicCommand c;
 
@@ -154,11 +158,24 @@ int music_snapshot_save(uint8_t *out)
 /* Both producer-side flags belong to the game thread. Restore follows MUSIC_START
    in the queue, even if the audio thread has not taken that message yet. */
 static int start_sent;
+static int music_enabled = 1;
+
+void music_set_enabled(int on)
+{
+    music_enabled = on != 0;
+    if (start_sent) {
+        uint8_t m[] = { MUSIC_OUTPUT, (uint8_t)music_enabled };
+        nshvc_music_send(m, sizeof m);
+    }
+}
+
 void music_start(const SoundData *data)
 {
     MusicStart s = { .kind = MUSIC_START, .data = data };
     nshvc_music_send(&s, sizeof s);
     start_sent = 1;
+    if (!music_enabled)
+        music_set_enabled(0);
 }
 
 static uint8_t pending[MUSIC_SNAPSHOT_BYTES];

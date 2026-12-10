@@ -263,6 +263,7 @@ static void item_text(int item, const MenuView *v, char *out, size_t n)
     case MENU_RESUME: strncpy(out, "RESUME", n); break;
     case MENU_DEFAULTS: strncpy(out, "DEFAULTS", n); break;
     case MENU_SAVE: strncpy(out, "SAVE MENU", n); break;
+    case MENU_MUSIC: strncpy(out, v->music_on ? "MUSIC ON" : "MUSIC OFF", n); break;
     case MENU_FULL: strncpy(out, v->full_on ? "FULL SCREEN ON" : "FULL SCREEN OFF", n); break;
     default: strncpy(out, v->quit_asked ? "REALLY QUIT" : "QUIT", n); break;
     }
@@ -272,7 +273,7 @@ static void item_text(int item, const MenuView *v, char *out, size_t n)
 static void item_place(int item, int *col, int *row)
 {
     /* RESUME and DEFAULTS; SAVE MENU and FULL SCREEN; QUIT */
-    *col = (item == MENU_DEFAULTS || item == MENU_FULL);
+    *col = (item == MENU_DEFAULTS || item == MENU_FULL || item == MENU_MUSIC);
     *row = item >= MENU_QUIT ? 2 : item >= MENU_SAVE;
 }
 
