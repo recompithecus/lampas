@@ -29,6 +29,8 @@ DECL = re.compile(r'^\s*((?:const\s+)?(?:struct\s+)?\w+\s*\*?)\s*(\w+)((?:\[[^\]
 def parse():
     text = open(SRC).read()
     consts = {m.group(1): int(m.group(2), 0) for m in re.finditer(r'#define (\w+) (0x[0-9A-Fa-f]+|\d+)\b', text)}
+    # Only the original extents occur in a WRAM dump, not the extra native sprite slots (video/slot_gfx.h).
+    consts.update(PALETTE_ENTRIES=256, SLOTS_MAX=4)
     structs, cur, body = {}, None, []
     lines = text.split('\n')
     i = 0

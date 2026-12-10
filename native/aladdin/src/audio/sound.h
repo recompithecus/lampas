@@ -64,6 +64,9 @@ void SoundCommandSend(void);
    time it is called; the game's power-on calls it */
 void SoundSetsLoad(void);
 
+/* After a player loads a slot: prepare the driver if boot was skipped, then unpause saved music. */
+void sound_resume_slot(void);
+
 /* @routine 81:FA23 SongPlay: song `song` loaded and started from its start */
 void SongPlay(uint8_t song);
 
