@@ -7,6 +7,7 @@
 
 #include "input/controls.h"
 #include "nshvc/nshvc.h"
+#include "system/launch_options.h"
 #include "system/settings.h"
 
 #define SIZE (3 + CONTROLS_BUTTONS + 2 * CONTROLS_BUTTONS)
@@ -14,7 +15,13 @@
 
 static const char NAME[] = "options";
 static int full_screen = 1;             /* full screen until the player chooses a window (Jeff, 2026-11-22) */
+static int launch_full = -1;
 static int loaded;
+
+static int set_launch_full(const char *value) { return launch_on_off(value, &launch_full); }
+LAUNCH_OPTION(full, "--full-screen", LAUNCH_ON_OFF, "Start full screen or in a window", set_launch_full)
+
+int settings_full_screen_overridden(void) { return launch_full >= 0; }
 
 void settings_save(void)
 {
@@ -25,9 +32,9 @@ void settings_save(void)
     f[1] = VERSION;
     f[2] = (uint8_t)full_screen;
     for (b = 0; b < CONTROLS_BUTTONS; b++) {
-        uint16_t c = controls_ctl(b);
+        uint16_t c = controls_saved_ctl(b);
 
-        f[3 + b] = (uint8_t)controls_key(b);
+        f[3 + b] = (uint8_t)controls_saved_key(b);
         f[3 + CONTROLS_BUTTONS + 2 * b] = (uint8_t)c;
         f[4 + CONTROLS_BUTTONS + 2 * b] = (uint8_t)(c >> 8);
     }
@@ -55,13 +62,14 @@ int settings_full_screen(void)
 {
     if (!loaded)
         settings_load();
-    return full_screen;
+    return launch_full < 0 ? full_screen : launch_full;
 }
 
 void settings_full_screen_set(int on)
 {
     if (!loaded)
         settings_load();
+    launch_full = -1;
     if (full_screen == (on != 0))
         return;
     full_screen = on != 0;
