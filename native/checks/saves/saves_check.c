@@ -12,10 +12,15 @@
 
 #include "nshvc/nshvc.h"
 #include "system/saves.h"
+#include "video/view.h"
+#include "game/beaten.h"
 #include "system/snapshot.h"
 #include "system/state.h"
 
 GameState g;
+View view = { .w = VIEW_ORIGINAL_W, .h = VIEW_ORIGINAL_H };
+/* This fixture is a numbered stage, not a special level with a title. */
+const char *BeatenTitle(unsigned part, unsigned stage) { (void)part; (void)stage; return NULL; }
 static const char *dir;
 static uint8_t world[2000];
 static uint32_t mark = 0x1234;
