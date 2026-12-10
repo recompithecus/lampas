@@ -11,6 +11,7 @@
 
 /* In update, before the game's step: 1 when the menu holds this update (the game is not stepped), 0 when it does not. */
 int menu_update(const nshvc_input *input);
+int menu_is_open(void);          /* the pause menu itself, including when its save screen is over it */
 
 /* In draw: the menu's overlays set (or taken away once it has shut). The menu keeps its state and its images outside the
    game's own state, so the picture the draw shows lags nothing of the menu's. */

@@ -383,6 +383,8 @@ static int activate(int item, uint16_t held)
     return 0;
 }
 
+int menu_is_open(void) { return m.open; }
+
 void menu_request(void) { m.requested = 1; }
 
 int menu_update(const nshvc_input *in)
