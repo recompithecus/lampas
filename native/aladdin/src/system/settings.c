@@ -78,6 +78,14 @@ int settings_full_screen(void)
     return launch_full < 0 ? full_screen : launch_full;
 }
 
+/* The row describes the next launch, not the policy already used for this boot. */
+int settings_continue_saved(void) { return saved_continue; }
+void settings_continue_toggle(void)
+{
+    saved_continue = !saved_continue;
+    settings_save();
+}
+
 void settings_full_screen_set(int on)
 {
     if (!loaded)
