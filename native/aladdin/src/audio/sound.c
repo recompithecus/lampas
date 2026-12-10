@@ -163,8 +163,6 @@ static void send_upload(const SoundBlock *b, int n)
    upload, which stops everything first. */
 void SoundSetsLoad(void)
 {
-    MusicStart s;
-
     if (sets_loaded || runahead_guard())
         return;
     sets_loaded = 1;
@@ -173,10 +171,7 @@ void SoundSetsLoad(void)
     list_into(LIST_EFFECTS);
     list_into(LIST_SAMPLES);
     samples_load();
-    memset(&s, 0, sizeof s);
-    s.kind = MUSIC_START;
-    s.data = &data;
-    nshvc_music_send(&s, sizeof s);
+    music_start(&data);
     send_upload(NULL, 0);
     send_upload(NULL, 0);
 }

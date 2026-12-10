@@ -38,6 +38,31 @@ The driver is the game's music code in `native/aladdin/src/audio` (`driver.c`, t
   by SongPlay (22 files), $F9/$FA only inside uploads, never $FB-$FF. The driver never runs command 0 (a 0 on the port
   is no command), so effect entry 0 cannot sound.
 
+## Music preference and short cues
+
+`aladdin --music off` silences songs, not the mix. MUSIC in the pause menu sets the saved preference (default On).
+On the audio thread `driver.c` applies the gate after pan, fade and channel level. It switches the gate on the
+voice's **key-on**, not on receipt of an effect command: the previous sample can still sound between the command
+and the effect's first note. Muting changes neither the song clock nor the driver's cached volumes. Neither the
+gate nor the preference is in the slot. Restoring a slot reapplies the current preference. The engine's echo is
+shared: muting stops new music input to it, not the decay already in its buffer or an effect's echo.
+
+The two number spaces overlap. `SongPlay(n)` loads a song list, then `$FB` starts its tracks on channels 0–7
+(`audio/sound.c`, `driver.c:song_start`). `SoundQueueAdd(n)` below `$F0` selects an effect-bank entry instead.
+`driver.c:sound_start` *can* start a bank song for priority zero, but none of this cartridge's populated entries
+has that priority. The short songs need no special-case effect filter:
+
+| Cue (hex IDs) | Path from `native/aladdin/src` | Off |
+|---|---|---|
+| Logo `$10`; title cues `$12`, `$14` | `game/logo_screen.c`, `game/title_task.c`: songs | Silent |
+| Stage-exit pose `$28` | `player/exits.c:spot_exit_song`: song | Silent |
+| Original STAGE CLEAR `$27` | `actor/kind_8f_94.c`: song; the separate sound `$28` is an effect. The native port skips both with the password screen ([DEPARTURES.md](DEPARTURES.md), “STAGE n CLEAR”). | Not played in native flow |
+| Life lost `$2A` (also on the carpet) | `player/player_states.c`, `player/carpet.c`: song | Silent |
+| Bonus wheel result: health `$20`; one/two `$33`; lamp/continues `$2C` | `game/genie_screen.c`: `G_STOP_PAUSE` chooses the song, `G_END_SOUND_WAIT` plays it. The wheel tick `$3B` is an effect. | Songs silent; tick audible |
+| Scene cues, including the walk-off `$31`, cave `$30`/`$2F`, ending `$32`/`$34`/`$23`/`$24`/`$13` and credits `$26` | `actor/kind6b.c`, `level/level05_end_scene.c`, `game/story_scenes.c`, `game/ending.c`: songs | Silent |
+| Item, gem and extra-life pickup feedback | `actor/kind30.c:take`, `actor/kind35.c:count`: effects `$09`/`$0B`/`$31`/`$32`, shared with ordinary pickups, not a replacement song | Audible |
+| Pause and cursor | `pause/menu.c`: effects `$0E`/`$0C` | Audible |
+
 ## How it was checked
 
 The original: `native/checks/sound/original.sh` runs the ROM in snesbox on the project's bsnes core from power-on,

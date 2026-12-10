@@ -450,8 +450,7 @@ int snapshot_load(const uint8_t *buf, size_t len)
         fprintf(stderr, "snapshot: more level map sizes than the pool holds\n");
     between_art_load(s[TAG_ART].data, s[TAG_ART].len, slots_count() > SLOTS_STD ? 256u + 16u * (slots_count() - SLOTS_STD) : 256u);
     video_mode7_rewrite();
-    if (!music_snapshot_load(s[TAG_SOUND].data))
-        fprintf(stderr, "snapshot: the sound driver is not running; the sound is left as it is\n");
+    music_snapshot_load(s[TAG_SOUND].data);
     between_rebase();
     return 1;
 }
