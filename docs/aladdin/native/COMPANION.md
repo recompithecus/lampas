@@ -15,7 +15,7 @@ There are four client slots. The game accepts at most one connection per update 
 Example (one line; integers in level pixels, top left origin, +y down):
 
 ```json
-{"version":1,"update":120,"screen":"play","level_id":0,"level_name":"LEVEL 1.1","player":{"x":58,"y":160,"facing":"right"},"view":{"x":-64,"y":0,"w":384,"h":224},"level_size":{"w":4096,"h":512},"hud":{"health":3,"lives":3,"apples":10,"gems":0,"continues":3},"pause_menu_open":false,"dropped":0}
+{"version":1,"update":100,"screen":"story","level_id":5,"level_name":"LEVEL 2.2","player":{"x":3636,"y":328,"facing":"right"},"view":{"x":3520,"y":184,"w":384,"h":224},"level_size":{"w":3840,"h":768},"hud":{"health":3,"lives":3,"apples":10,"gems":0,"continues":3},"pause_menu_open":false,"dropped":0}
 ```
 
 `screen` is `title` (includes boot/logo and the title's saved-games grid), `play`, `story` (including in-level scripted scenes), `genie`, `paused`, `level_select`, `ending`, `continue` or `transition`. There is no playable overworld map; the Genie screen is between levels. The native port removed the old stage-clear password/map screen. See `DEPARTURES.md` §8. The numeric `level_id` is always the actual level register; it can be reused for a screen or still contain the level being left. **Do not infer a playable world from the ID alone.** `player`, `view`, `level_size`, `hud` and `level_name` are null outside a built playable level. During an in-level scene or a gameplay pause they still describe the underlying world. A free player record yields a null `player` even when the level exists.
