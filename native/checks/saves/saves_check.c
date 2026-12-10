@@ -125,7 +125,12 @@ int main(int argc, char **argv)
 
     saves_scan();
     say("all slots empty with no files", saves_info(0)->state == SAVE_EMPTY && saves_info(23)->state == SAVE_EMPTY);
+    say("no write order in a legacy folder", saves_last_written() == -1);
     say("write slot 3", saves_write(3, &c) == 1);
+    say("last write recorded", saves_last_written() == 3);
+    say("save in a lower slot becomes latest", saves_write(1, &c) && saves_last_written() == 1);
+    say("two writes advance the sequence", size_of("last-save") == 13 && nshvc_save_read("last-save", world, 13) == 13 && world[5] == 2);
+    memcpy(world, keep, sizeof world);
     say("file size is 36 + 27648 + 2000 + 8", size_of("save_03") == 36 + 27648 + 2000 + 8);
     say("slot 3 reads as used, crop and caption kept",
         saves_info(3)->state == SAVE_USED && saves_info(3)->pic[1000] == c.pic[1000] && !strcmp(saves_info(3)->line1, "LEVEL 2.3") &&
@@ -173,6 +178,7 @@ int main(int argc, char **argv)
         c.sequence = 3;
         say("write refused when the temporary cannot be made", saves_write(3, &c) == 0);
         saves_scan();
+        say("failed write keeps the last successful slot", saves_last_written() == 1);
         say("old slot 3 intact after the failed write", saves_info(3)->state == SAVE_USED && !strcmp(saves_info(3)->line1, "LEVEL 2.3"));
         rmdir(p);
         (void)f;
