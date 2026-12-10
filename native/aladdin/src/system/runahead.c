@@ -145,15 +145,19 @@ static void report(void)
     }
 }
 
+/* The engine's art would also need restoring after a second ahead step (FRAMERATE.md 9.6). */
+#define MAX_AHEAD 1
+#define STR_(x) #x
+#define STR(x) STR_(x)
 static int launch_steps = -1;
 static int set_launch_steps(const char *v)
 {
-    if (strcmp(v, "0") && strcmp(v, "1"))
+    if (!v || !*v || v[1] || *v < '0' || *v > '0' + MAX_AHEAD)
         return 0;
     launch_steps = *v - '0';
     return 1;
 }
-LAUNCH_OPTION(ahead, "--runahead", "0|1", "Ahead steps (overrides ALADDIN_RUNAHEAD)", set_launch_steps)
+LAUNCH_OPTION(ahead, "--runahead", "0.." STR(MAX_AHEAD), "Ahead steps (overrides ALADDIN_RUNAHEAD)", set_launch_steps)
 
 void runahead_init(int argc, char **argv)
 {
@@ -173,10 +177,9 @@ void runahead_init(int argc, char **argv)
     if (getenv("ALADDIN_DEV_BOT") || getenv("ALADDIN_DEV_TRIGGERS") || getenv("ALADDIN_TASK_TRACE") ||
         getenv("ALADDIN_DEV_MAPDUMP") || getenv("ALADDIN_DEV_CELDUMP"))
         ahead_steps = 0;
-    if (ahead_steps > 1) {
-        /* the engine's art (tiles, maps, palette) written by a second ahead step would have to be put back too: not built */
-        fprintf(stderr, "runahead: %u ahead steps asked; only 1 is built (FRAMERATE.md 9.6); using 1\n", ahead_steps);
-        ahead_steps = 1;
+    if (ahead_steps > MAX_AHEAD) {
+        fprintf(stderr, "runahead: %u ahead steps asked; using the built limit of %u (FRAMERATE.md 9.6)\n", ahead_steps, (unsigned)MAX_AHEAD);
+        ahead_steps = MAX_AHEAD;
     }
     if (getenv("ALADDIN_DEV_RUNAHEAD_REPORT")) {
         timing = 1;
