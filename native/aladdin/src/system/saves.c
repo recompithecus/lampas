@@ -270,7 +270,20 @@ int saves_last_written(void)
     return read_order(&seq);
 }
 
-static void remember_write(int slot)
+/* A delete is also queued, not acknowledged. Check after the queue drains. */
+static int invalidate_order(void)
+{
+    static const uint8_t invalid = '!';
+    uint8_t b[2];
+    SaveFile f;
+    nshvc_save_delete("last-save");
+    int n = nshvc_save_read("last-save", b, sizeof b);
+    if (n < 0 && save_file_probe("last-save", &f) == FILE_MISSING) return 1;
+    return nshvc_save_write("last-save", &invalid, 1) == 0 &&
+           nshvc_save_read("last-save", b, sizeof b) == 1 && b[0] == invalid;
+}
+
+static SaveWrite remember_write(int slot)
 {
     uint8_t b[13] = { 'A', 'L', 'S', '1' };
     uint64_t seq, check_seq;
@@ -279,12 +292,16 @@ static void remember_write(int slot)
     b[4] = (uint8_t)slot;
     for (int i = 0; i < 8; i++) b[5 + i] = (uint8_t)(seq >> (8 * i));
     if (nshvc_save_write("last-save", b, sizeof b) != 0 || read_order(&check_seq) != slot || check_seq != seq) {
-        nshvc_save_delete("last-save");   /* never deliberately keep an older hint */
+        if (!invalidate_order()) {
+            fprintf(stderr, "save: slot written but cannot clear last-save; load slot %d manually\n", slot + 1);
+            return SAVE_WRITE_ORDER_UNCONFIRMED;
+        }
         fprintf(stderr, "save: cannot record save order; Continue will use file times\n");
     }
+    return SAVE_WRITE_OK;
 }
 
-int saves_write(int slot, const SaveCapture *c)
+SaveWrite saves_write(int slot, const SaveCapture *c)
 {
     size_t max = snapshot_max(), n, len;
     uint8_t *f;
@@ -325,12 +342,10 @@ int saves_write(int slot, const SaveCapture *c)
     /* scan() drains the writer. Identical old bytes alone do not prove that the replacement happened. */
     i = existed != FILE_UNKNOWN && nshvc_save_write(name, f, (uint32_t)n) == 0 && scan(slot, f + n - 8) &&
         save_file_probe(name, &after) == FILE_PRESENT && (existed == FILE_MISSING || save_file_changed(&before, &after));
-    if (i)
-        remember_write(slot);
-    else
-        fprintf(stderr, "save: could not confirm write to slot %d\n", slot + 1);
     free(f);
-    return i;
+    if (i) return remember_write(slot);
+    fprintf(stderr, "save: could not confirm write to slot %d\n", slot + 1);
+    return SAVE_WRITE_FAILED;
 }
 
 int saves_load(int slot)

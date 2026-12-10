@@ -37,8 +37,9 @@ void saves_capture(SaveCapture *c);
 void saves_scan(void);
 void saves_name(int slot, char *out, size_t n);
 const SaveInfo *saves_info(int slot);
-/* the snapshot now with the capture c into the slot's file: 1 written (the engine writes it behind), 0 not (no snapshot) */
-int saves_write(int slot, const SaveCapture *c);
+/* A slot write can succeed even when a protected last-save still points at an older slot. */
+typedef enum { SAVE_WRITE_FAILED, SAVE_WRITE_OK, SAVE_WRITE_ORDER_UNCONFIRMED } SaveWrite;
+SaveWrite saves_write(int slot, const SaveCapture *c);
 /* the slot's snapshot put in: 1 on success; 0 nothing changed (empty, unreadable, another layout) */
 int saves_load(int slot);
 /* Latest confirmed slot write, or -1 for an absent/invalid sidecar. */

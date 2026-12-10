@@ -107,8 +107,11 @@ static void ask_yes(int kind, int slot)
 
 static void saved(int slot)
 {
-    if (!saves_write(slot, &s.cap))
+    SaveWrite result = saves_write(slot, &s.cap);
+    if (result == SAVE_WRITE_FAILED)
         ask_note("CANNOT SAVE HERE");
+    else if (result == SAVE_WRITE_ORDER_UNCONFIRMED)
+        ask_note("SLOT SAVED - LOAD IT MANUALLY");
     fill_cells();
     slot_grid_changed();
 }

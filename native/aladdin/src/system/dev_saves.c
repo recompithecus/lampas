@@ -38,7 +38,9 @@ int DevSaves(uint64_t u)
         static SaveCapture cap;
 
         saves_capture(&cap);
-        fprintf(stderr, "dev_saves: update %llu saved to slot %d: %s\n", (unsigned long long)u, slot, saves_write(slot, &cap) ? "written" : "FAILED");
+        SaveWrite result = saves_write(slot, &cap);
+        fprintf(stderr, "dev_saves: update %llu saved to slot %d: %s\n", (unsigned long long)u, slot,
+                result == SAVE_WRITE_OK ? "written" : result == SAVE_WRITE_FAILED ? "FAILED" : "written; order unconfirmed");
     }
     if (parse("ALADDIN_DEV_LOAD_AT", &at, &slot) && u == at) {
         uint32_t keep = g.actors[0].x;
