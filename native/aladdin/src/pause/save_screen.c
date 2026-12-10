@@ -122,7 +122,8 @@ int save_screen_update(const nshvc_input *in)
     int slot = r.index;
 
     if (r.what == SLOT_FOOTER) {
-        settings_continue_toggle();
+        if (!settings_continue_toggle())
+            ask_note("CANNOT SAVE OPTIONS");
         slot_grid_changed();
     }
     if (r.what == SLOT_BACK) {

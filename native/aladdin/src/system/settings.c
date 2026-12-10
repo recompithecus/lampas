@@ -32,9 +32,9 @@ LAUNCH_OPTION(boot, "--no-continue", NULL, "Start normally even if Continue is s
 int settings_continue(void) { return launch_continue < 0 ? saved_continue : launch_continue; }
 int settings_full_screen_overridden(void) { return launch_full >= 0; }
 
-void settings_save(void)
+int settings_save(void)
 {
-    uint8_t f[SIZE];
+    uint8_t f[SIZE], stored[SIZE + 1];
     int b;
 
     f[0] = SIZE;
@@ -48,7 +48,8 @@ void settings_save(void)
         f[4 + CONTROLS_BUTTONS + 2 * b] = (uint8_t)(c >> 8);
     }
     f[LEGACY_SIZE] = (uint8_t)saved_continue;
-    nshvc_save_write(NAME, f, sizeof f);
+    return nshvc_save_write(NAME, f, sizeof f) == 0 && nshvc_save_read(NAME, stored, sizeof stored) == sizeof f &&
+           !memcmp(f, stored, sizeof f);
 }
 
 void settings_load(void)
@@ -80,10 +81,12 @@ int settings_full_screen(void)
 
 /* The row describes the next launch, not the policy already used for this boot. */
 int settings_continue_saved(void) { return saved_continue; }
-void settings_continue_toggle(void)
+int settings_continue_toggle(void)
 {
     saved_continue = !saved_continue;
-    settings_save();
+    if (settings_save()) return 1;
+    saved_continue = !saved_continue;
+    return 0;
 }
 
 void settings_full_screen_set(int on)
