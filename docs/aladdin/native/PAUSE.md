@@ -151,3 +151,11 @@ for that it is scaled down. It does not depend on the view's shape (256 x 224 or
   the gaps, a short list, the items).
 - By hand, in a window on a Mac: Escape opens it, Down and B move and choose, FULL SCREEN switched to full screen and back
   and the saved file followed, QUIT asked then ended the program.
+
+## Launch preferences
+
+`aladdin --help` lists the player flags. Each applies before the first update and only to this launch. The pause menu and QUIT save the player's preferences, not the temporary maps or display choice. An explicit edit in the menu is still saved. During a `--full-screen` launch, window-manager changes are local to that session unless FULL SCREEN is explicitly chosen in the menu.
+
+`--bind-key PAD=HEX` and `--bind-button PAD=HEX` use the game's binding swap rule, in argument order. PAD is B, Y, SELECT, START, UP, DOWN, LEFT, RIGHT, A, X, L or R. HEX is a Windows virtual key code on every host (`--bind-key B=56` for V), or one `NSHVC_CTL_*` bit (`--bind-button B=0008` for North). The same reserved keys as in the menu are refused. `--runahead 0|1` overrides `ALADDIN_RUNAHEAD`; the usual guards for developer tools still apply. `ALADDIN_VIEW` and the simulated-window settings are developer checks, not display preferences.
+
+**Continue** is Off by default and applies next launch. The fixed pause layout has no row for it. To switch it permanently, close the game and run `python3 native/aladdin/tools/set_continue.py /path/to/save/options on` (or `off`). If the file does not exist, save preferences once first. `--continue` or `--no-continue` wins for a single launch. Version 2 of `options` appends the saved Continue byte (0 or 1) after the bindings; version 1 still loads, with Continue off. Simply starting the game does not upgrade the file.
