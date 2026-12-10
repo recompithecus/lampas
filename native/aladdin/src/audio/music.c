@@ -153,13 +153,10 @@ int music_snapshot_save(uint8_t *out)
 static uint8_t pending[MUSIC_SNAPSHOT_BYTES];
 static int pending_on;
 
-int music_snapshot_load(const uint8_t *in)
+void music_snapshot_load(const uint8_t *in)
 {
-    if (!d.ready)
-        return 0;
     memcpy(pending, in, sizeof pending);
     pending_on = 1;
-    return 1;
 }
 
 void music_snapshot_commit(void)

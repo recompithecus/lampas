@@ -19,6 +19,7 @@
 
 #include "actor/code_table.h"
 #include "audio/music.h"
+#include "audio/sound.h"
 #include "data/data.h"
 #include "system/runahead.h"
 #include "system/snapshot.h"
@@ -450,8 +451,10 @@ int snapshot_load(const uint8_t *buf, size_t len)
         fprintf(stderr, "snapshot: more level map sizes than the pool holds\n");
     between_art_load(s[TAG_ART].data, s[TAG_ART].len, slots_count() > SLOTS_STD ? 256u + 16u * (slots_count() - SLOTS_STD) : 256u);
     video_mode7_rewrite();
-    if (!music_snapshot_load(s[TAG_SOUND].data))
-        fprintf(stderr, "snapshot: the sound driver is not running; the sound is left as it is\n");
+    /* A boot-time load precedes the logo's sound setup. Start the driver before its
+       restore message; do not race the audio thread by polling d.ready here. */
+    SoundSetsLoad();
+    music_snapshot_load(s[TAG_SOUND].data);
     between_rebase();
     return 1;
 }

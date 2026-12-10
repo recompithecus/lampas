@@ -21,6 +21,7 @@
 #include "nshvc/nshvc.h"
 #include "pause/menu.h"
 #include "pause/slot_grid.h"
+#include "system/launch_continue.h"
 #include "system/launch_options.h"
 #include "system/runahead.h"
 #include "system/screen_mode.h"
@@ -199,7 +200,7 @@ static void update(const nshvc_input *input)
     }
     record_input(input);
     screen_mode_update();
-    if (DevSaves(nshvc_updates())) {    /* a developer's load ended the update (dev_saves.c) */
+    if ((nshvc_updates() == 0 && launch_continue()) || DevSaves(nshvc_updates())) {
         between_update_end();
         return;
     }
