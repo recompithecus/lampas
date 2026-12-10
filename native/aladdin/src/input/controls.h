@@ -35,6 +35,12 @@ void controls_rebind_key(int b, int key);
 void controls_rebind_ctl(int b, uint16_t ctl);
 void controls_set(const uint8_t keys[CONTROLS_BUTTONS], const uint16_t ctl[CONTROLS_BUTTONS]);   /* all at once, as saved */
 void controls_defaults(void);
+/* Launch bindings use the same swap rule as the menu, but leave the saved maps alone. */
+void controls_launch_key(int b, int key);
+void controls_launch_ctl(int b, uint16_t ctl);
+int controls_saved_key(int b);
+uint16_t controls_saved_ctl(int b);
+int controls_button_valid(uint16_t ctl);
 int controls_key_reserved(int key);     /* the menu's own keys, and keys that are no key */
 int controls_valid(const uint8_t keys[CONTROLS_BUTTONS], const uint16_t ctl[CONTROLS_BUTTONS]);
 

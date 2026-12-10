@@ -6,6 +6,7 @@
  * sample every 32). It never waits, locks, allocates or reads files.
  */
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -36,6 +37,10 @@ void music_take(const uint8_t *m, uint32_t size)
         samples = 0;
         break;
     }
+    case MUSIC_OUTPUT:
+        if (size == 2)
+            driver_music_enabled(m[1] != 0);
+        break;
     case MUSIC_COMMAND: {
         MusicCommand c;
 
@@ -150,16 +155,36 @@ int music_snapshot_save(uint8_t *out)
     return 1;
 }
 
+/* Both producer-side flags belong to the game thread. Restore follows MUSIC_START
+   in the queue, even if the audio thread has not taken that message yet. */
+static int start_sent;
+static int music_enabled = 1;
+
+void music_set_enabled(int on)
+{
+    music_enabled = on != 0;
+    if (start_sent) {
+        uint8_t m[] = { MUSIC_OUTPUT, (uint8_t)music_enabled };
+        nshvc_music_send(m, sizeof m);
+    }
+}
+
+void music_start(const SoundData *data)
+{
+    MusicStart s = { .kind = MUSIC_START, .data = data };
+    nshvc_music_send(&s, sizeof s);
+    start_sent = 1;
+    if (!music_enabled)
+        music_set_enabled(0);
+}
+
 static uint8_t pending[MUSIC_SNAPSHOT_BYTES];
 static int pending_on;
 
-int music_snapshot_load(const uint8_t *in)
+void music_snapshot_load(const uint8_t *in)
 {
-    if (!d.ready)
-        return 0;
     memcpy(pending, in, sizeof pending);
     pending_on = 1;
-    return 1;
 }
 
 void music_snapshot_commit(void)
@@ -170,6 +195,10 @@ void music_snapshot_commit(void)
     if (!pending_on)
         return;
     pending_on = 0;
+    if (!start_sent) {
+        fprintf(stderr, "snapshot: the sound driver is not running; the sound is left as it is\n");
+        return;
+    }
     for (uint32_t at = 0; at < sizeof pending; at += PART) {
         uint32_t n = sizeof pending - at < PART ? (uint32_t)sizeof pending - at : PART;
 

@@ -23,6 +23,11 @@
 
 Driver d;
 
+/* Output policy is not emulated state: neither it nor the gate belongs in a slot. A
+   stolen voice still plays its old note until key-on, not until the effect is queued. */
+static int music_muted;
+static uint8_t keyed_effects;
+
 static uint8_t bit_inverse;     /* the stepped voice's bit, inverted */
 
 static uint8_t byte_at(uint16_t at) { return d.data[at]; }
@@ -61,20 +66,41 @@ static void out_pitch(int v, uint8_t high, uint8_t low)
     nshvc_voice_pitch((uint32_t)v, d.out[v].pitch);
 }
 
+static void send_volume(int v)
+{
+    int mute = music_muted && !(keyed_effects & (1u << v));
+    nshvc_voice_volume((uint32_t)v, mute ? 0 : d.out[v].left, mute ? 0 : d.out[v].right);
+}
+
+void driver_music_enabled(int on)
+{
+    if (music_muted == !on)
+        return;
+    music_muted = !on;
+    if (d.ready)
+        for (int v = 0; v < DRIVER_VOICES; v++)
+            send_volume(v);
+}
+
 static void out_volume(int v, uint8_t left, uint8_t right)
 {
     d.out[v].left = (int8_t)left;
     d.out[v].right = (int8_t)right;
-    nshvc_voice_volume((uint32_t)v, d.out[v].left, d.out[v].right);
+    send_volume(v);
 }
 
-static void out_key_on(uint8_t mask)
+static void out_key_on(uint8_t mask, uint8_t effects)
 {
     int v;
 
-    for (v = 0; v < DRIVER_VOICES; v++)
+    uint8_t changed = mask & (keyed_effects ^ effects);
+    keyed_effects ^= changed;
+    for (v = 0; v < DRIVER_VOICES; v++) {
+        if (music_muted && (changed & (1u << v)))
+            send_volume(v);
         if (mask & (1u << v) && d.out[v].source < DRIVER_SOURCES)
             nshvc_voice_key_on((uint32_t)v, d.source[d.out[v].source]);
+    }
 }
 
 static void out_key_off(uint8_t mask)
@@ -1035,6 +1061,7 @@ void driver_start(const SoundData *data)
 {
     int v;
 
+    keyed_effects = 0;
     memset(&d, 0, sizeof d);
     memcpy(d.data, data->bytes, sizeof d.data);
     memcpy(d.source, data->source, sizeof d.source);
@@ -1056,6 +1083,7 @@ void driver_reapply(void)
 {
     int v;
 
+    keyed_effects = d.effect_voices;
     for (v = 0; v < DRIVER_VOICES; v++) {
         const VoiceOut *o = &d.out[v];
 
@@ -1065,7 +1093,7 @@ void driver_reapply(void)
             nshvc_voice_sample((uint32_t)v, d.source[o->source]);
         envelope_send(v);
         nshvc_voice_pitch((uint32_t)v, o->pitch);
-        nshvc_voice_volume((uint32_t)v, o->left, o->right);
+        send_volume(v);
     }
     nshvc_sound_volume(d.main_left, d.main_right);
     out_echo();
@@ -1078,7 +1106,7 @@ void driver_reapply(void)
    each changed voice's envelope, the key-ons. */
 static void voices_update(void)
 {
-    uint8_t key_on;
+    uint8_t key_on, effects = d.effect_key_on;
     int x;
 
     if (d.echo_wait != d.echo_waited) {
@@ -1109,7 +1137,7 @@ static void voices_update(void)
         d.restore = (uint8_t)(d.restore << 1);
         d.music_key_on = (uint8_t)(d.music_key_on << 1);
     }
-    out_key_on(key_on);
+    out_key_on(key_on, effects);
 }
 
 /*

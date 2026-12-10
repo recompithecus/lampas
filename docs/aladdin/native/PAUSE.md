@@ -27,8 +27,8 @@ Jeff, 2026-11-30: the controller picture and its tags are replaced by a plain li
   the options screen's first control type) are not listed; their keys and buttons still work and still take part in swaps.
   With no controller connected the BUTTON column names the buttons as an Xbox controller does (the engine names the bits by
   those places). Under the list: RESUME; DEFAULTS (the game's own keys and buttons back); SAVE MENU (the save slots' screen,
-  SAVES.md); FULL SCREEN ON or OFF (not offered where the window cannot switch); QUIT. The items lie RESUME DEFAULTS / SAVE
-  MENU FULL SCREEN / QUIT.
+  SAVES.md); FULL SCREEN ON or OFF (not offered where the window cannot switch); QUIT; MUSIC ON or OFF. The items lie RESUME DEFAULTS / SAVE
+  MENU FULL SCREEN / QUIT MUSIC.
 - **Remapping.** Pad 1 only: the game reads one pad and pad 2's buttons do nothing in it. A cell chosen (Enter, the
   controller's Start, or a click) asks for that cell's device alone: the KEY cell for the next key, the BUTTON cell for the
   next button on any controller ("PRESS A KEY FOR JUMP   ESC CANCEL"; the cell reads PRESS); a press on the other device is
@@ -38,7 +38,7 @@ Jeff, 2026-11-30: the controller picture and its tags are replaced by a plain li
   button.
 - **Input.** The menus' input never goes through the bindings (`controls_menu_read`): the arrows, d-pad or left stick move
   among the items (up and down the list's rows, left and right between a row's KEY and BUTTON cells, down from the last row
-  to RESUME under KEY or DEFAULTS under BUTTON, then among RESUME and DEFAULTS, SAVE MENU and FULL SCREEN, QUIT), Enter or
+  to RESUME under KEY or DEFAULTS under BUTTON, then among RESUME and DEFAULTS, SAVE MENU and FULL SCREEN, QUIT and MUSIC), Enter or
   the controller's Start chooses, Escape or the controller's Back goes back; a click of the pointer chooses and presses what
   it is on (a row's cell, the nearer cell on the rest of the row, an item). The menu opens on RESUME with the KEY cell
   current when the keyboard was used last and the BUTTON cell when a controller was. Remapping a game button cannot change a menu. Hints name the device last used: ENTER
@@ -151,3 +151,18 @@ for that it is scaled down. It does not depend on the view's shape (256 x 224 or
   the gaps, a short list, the items).
 - By hand, in a window on a Mac: Escape opens it, Down and B move and choose, FULL SCREEN switched to full screen and back
   and the saved file followed, QUIT asked then ended the program.
+
+## Launch preferences
+
+`aladdin --help` lists the player flags. Each applies before the first update and only to this launch. The pause menu and QUIT save the player's preferences, not the temporary maps or display choice. An explicit edit in the menu is still saved. During a `--full-screen` launch, window-manager changes are local to that session unless FULL SCREEN is explicitly chosen in the menu.
+
+`--bind-key PAD=HEX` and `--bind-button PAD=HEX` use the game's binding swap rule, in argument order. PAD is B, Y, SELECT, START, UP, DOWN, LEFT, RIGHT, A, X, L or R. HEX is a Windows virtual key code on every host (`--bind-key B=56` for V), or one `NSHVC_CTL_*` bit (`--bind-button B=0008` for North). The same reserved keys as in the menu are refused. `--runahead 0|1` overrides `ALADDIN_RUNAHEAD`; the usual guards for developer tools still apply. `ALADDIN_VIEW` and the simulated-window settings are developer checks, not display preferences.
+
+**Continue** is Off by default and applies next launch. The fixed pause layout has no row for it. To switch it permanently, close the game and run `python3 native/aladdin/tools/set_continue.py /path/to/save/options on` (or `off`). If the file does not exist, save preferences once first. `--continue` or `--no-continue` wins for a single launch. Version 2 of `options` appends the saved Continue byte (0 or 1) after the bindings; version 1 still loads, with Continue off. Simply starting the game does not upgrade the file.
+
+**Music** (default On) occupies the spare right cell beside QUIT, without moving the list, hint or other items.
+Choose MUSIC to switch it and save immediately. `--music on|off` instead sets it only for this launch. The menu
+shows the effective choice; choosing MUSIC explicitly supersedes a launch override. Remaps, display edits and QUIT
+save the stored music choice, not the flag. Version 3 of `options` appends one music byte (0 off, 1 on) after the
+version-2 Continue byte; older files mean music On and are not upgraded until a save. See [SOUND.md](SOUND.md#music-preference-and-short-cues)
+for what counts as music.
