@@ -12,6 +12,7 @@
 #include "game/beaten.h"
 #include "nshvc/nshvc.h"
 #include "system/saves.h"
+#include "system/save_file.h"
 #include "system/snapshot.h"
 #include "system/state.h"
 #include "system/system.h"
@@ -210,9 +211,10 @@ static uint8_t *read_file(int slot, size_t *n)
     return f;
 }
 
-void saves_scan(void)
+/* On write the engine only promises to queue a file. Verify the read-back before advancing last-save. */
+static int scan(int written, const uint8_t *expected_hash)
 {
-    int s;
+    int s, found = 0;
 
     scanned = 1;
     for (s = 0; s < SAVE_SLOTS; s++) {
@@ -229,6 +231,8 @@ void saves_scan(void)
         } else {
             int i;
 
+            if (s == written && !memcmp(expected_hash, f + n - 8, 8))
+                found = 1;
             si->state = SAVE_USED;
             for (i = 0; i < SAVE_PIC_W * SAVE_PIC_H; i++)
                 si->pic[i] = get32(f + HEAD + 4u * (unsigned)i);
@@ -236,7 +240,10 @@ void saves_scan(void)
         }
         free(f);
     }
+    return found;
 }
+
+void saves_scan(void) { scan(-1, NULL); }
 
 const SaveInfo *saves_info(int slot)
 {
@@ -245,7 +252,56 @@ const SaveInfo *saves_info(int slot)
     return &infos[slot < 0 || slot >= SAVE_SLOTS ? 0 : slot];
 }
 
-int saves_write(int slot, const SaveCapture *c)
+/* Version 1: "ALS1", zero-based slot, write counter (u64 LE). Not part of a slot or snapshot. */
+static int read_order(uint64_t *seq)
+{
+    uint8_t b[14];
+    *seq = 0;
+    if (nshvc_save_read("last-save", b, sizeof b) != 13 || memcmp(b, "ALS1", 4) || b[4] >= SAVE_SLOTS)
+        return -1;
+    for (int i = 0; i < 8; i++)
+        *seq |= (uint64_t)b[5 + i] << (8 * i);
+    return *seq ? b[4] : -1;
+}
+
+int saves_last_written(void)
+{
+    uint64_t seq;
+    return read_order(&seq);
+}
+
+/* A delete is also queued, not acknowledged. Check after the queue drains. */
+static int invalidate_order(void)
+{
+    static const uint8_t invalid = '!';
+    uint8_t b[2];
+    SaveFile f;
+    nshvc_save_delete("last-save");
+    int n = nshvc_save_read("last-save", b, sizeof b);
+    if (n < 0 && save_file_probe("last-save", &f) == FILE_MISSING) return 1;
+    return nshvc_save_write("last-save", &invalid, 1) == 0 &&
+           nshvc_save_read("last-save", b, sizeof b) == 1 && b[0] == invalid;
+}
+
+static SaveWrite remember_write(int slot)
+{
+    uint8_t b[13] = { 'A', 'L', 'S', '1' };
+    uint64_t seq, check_seq;
+    read_order(&seq);
+    if (seq != UINT64_MAX) seq++;
+    b[4] = (uint8_t)slot;
+    for (int i = 0; i < 8; i++) b[5 + i] = (uint8_t)(seq >> (8 * i));
+    if (nshvc_save_write("last-save", b, sizeof b) != 0 || read_order(&check_seq) != slot || check_seq != seq) {
+        if (!invalidate_order()) {
+            fprintf(stderr, "save: slot written but cannot clear last-save; load slot %d manually\n", slot + 1);
+            return SAVE_WRITE_ORDER_UNCONFIRMED;
+        }
+        fprintf(stderr, "save: cannot record save order; Continue will use file times\n");
+    }
+    return SAVE_WRITE_OK;
+}
+
+SaveWrite saves_write(int slot, const SaveCapture *c)
 {
     size_t max = snapshot_max(), n, len;
     uint8_t *f;
@@ -281,10 +337,15 @@ int saves_write(int slot, const SaveCapture *c)
     for (i = 0; i < 8; i++)
         f[n - 8 + (size_t)i] = (uint8_t)(h >> (8 * i));
     saves_name(slot, name, sizeof name);
-    i = nshvc_save_write(name, f, (uint32_t)n) == 0;
+    SaveFile before, after;
+    int existed = save_file_probe(name, &before);
+    /* scan() drains the writer. Identical old bytes alone do not prove that the replacement happened. */
+    i = existed != FILE_UNKNOWN && nshvc_save_write(name, f, (uint32_t)n) == 0 && scan(slot, f + n - 8) &&
+        save_file_probe(name, &after) == FILE_PRESENT && (existed == FILE_MISSING || save_file_changed(&before, &after));
     free(f);
-    saves_scan();
-    return i;
+    if (i) return remember_write(slot);
+    fprintf(stderr, "save: could not confirm write to slot %d\n", slot + 1);
+    return SAVE_WRITE_FAILED;
 }
 
 int saves_load(int slot)

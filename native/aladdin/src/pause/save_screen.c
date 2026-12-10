@@ -11,6 +11,7 @@
 #include "pause/save_screen.h"
 #include "pause/slot_grid.h"
 #include "system/saves.h"
+#include "system/settings.h"
 #include "system/snapshot.h"
 
 enum { ASK_NONE, ASK_WHICH, ASK_REALLY_OVERWRITE, ASK_REALLY_LOAD, ASK_NOTE };
@@ -58,6 +59,11 @@ void save_screen_capture(void)
 void save_screen_request_title(void) { s.requested = 1; }
 int save_screen_requested(void) { return s.requested; }
 
+static const char *continue_label(void)
+{
+    return settings_continue_saved() ? "CONTINUE ON NEXT LAUNCH: ON" : "CONTINUE ON NEXT LAUNCH: OFF";
+}
+
 void save_screen_open(SaveFrom from)
 {
     SlotGridSpec spec;
@@ -77,6 +83,7 @@ void save_screen_open(SaveFrom from)
     spec.pic_w = SAVE_PIC_W;
     spec.pic_h = SAVE_PIC_H;
     spec.cell = cell_of;
+    if (from == SAVE_FROM_GAME) spec.footer = continue_label;
     slot_grid_open(&spec);
 }
 
@@ -100,8 +107,11 @@ static void ask_yes(int kind, int slot)
 
 static void saved(int slot)
 {
-    if (!saves_write(slot, &s.cap))
+    SaveWrite result = saves_write(slot, &s.cap);
+    if (result == SAVE_WRITE_FAILED)
         ask_note("CANNOT SAVE HERE");
+    else if (result == SAVE_WRITE_ORDER_UNCONFIRMED)
+        ask_note("SLOT SAVED - LOAD IT MANUALLY");
     fill_cells();
     slot_grid_changed();
 }
@@ -111,6 +121,11 @@ int save_screen_update(const nshvc_input *in)
     SlotResult r = slot_grid_update(in);
     int slot = r.index;
 
+    if (r.what == SLOT_FOOTER) {
+        if (!settings_continue_toggle())
+            ask_note("CANNOT SAVE OPTIONS");
+        slot_grid_changed();
+    }
     if (r.what == SLOT_BACK) {
         slot_grid_close();
         return SAVE_SCREEN_BACK;

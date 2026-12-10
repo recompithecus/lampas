@@ -176,6 +176,12 @@ void SoundSetsLoad(void)
     send_upload(NULL, 0);
 }
 
+void sound_resume_slot(void)
+{
+    SoundSetsLoad();
+    SoundQueueAdd(SOUND_MUSIC_GO_ON);
+}
+
 /* The data and samples SoundSetsLoad made (for the checks). */
 const SoundData *sound_data(void)
 {

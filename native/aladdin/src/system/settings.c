@@ -49,9 +49,9 @@ LAUNCH_OPTION(boot, "--no-continue", NULL, "Start normally even if Continue is s
 int settings_continue(void) { return launch_continue < 0 ? saved_continue : launch_continue; }
 int settings_full_screen_overridden(void) { return launch_full >= 0; }
 
-void settings_save(void)
+int settings_save(void)
 {
-    uint8_t f[SIZE];
+    uint8_t f[SIZE], stored[SIZE + 1];
     int b;
 
     f[0] = SIZE;
@@ -66,7 +66,8 @@ void settings_save(void)
     }
     f[LEGACY_SIZE] = (uint8_t)saved_continue;
     f[CONTINUE_SIZE] = (uint8_t)saved_music;
-    nshvc_save_write(NAME, f, sizeof f);
+    return nshvc_save_write(NAME, f, sizeof f) == 0 && nshvc_save_read(NAME, stored, sizeof stored) == sizeof f &&
+           !memcmp(f, stored, sizeof f);
 }
 
 static void read_options(void)
@@ -104,6 +105,16 @@ int settings_full_screen(void)
     if (!loaded)
         settings_load();
     return launch_full < 0 ? full_screen : launch_full;
+}
+
+/* The row describes the next launch, not the policy already used for this boot. */
+int settings_continue_saved(void) { return saved_continue; }
+int settings_continue_toggle(void)
+{
+    saved_continue = !saved_continue;
+    if (settings_save()) return 1;
+    saved_continue = !saved_continue;
+    return 0;
 }
 
 void settings_full_screen_set(int on)

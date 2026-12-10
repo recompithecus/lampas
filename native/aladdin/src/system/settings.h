@@ -13,6 +13,8 @@ void settings_music_set(int on);         /* explicit menu edit; supersedes launc
 int settings_continue(void);             /* effective boot preference after settings_load */
 int settings_full_screen_overridden(void);
 void settings_full_screen_set(int on);  /* and saved */
-void settings_save(void);               /* the choice and the controls as they are now */
+int settings_continue_saved(void);
+int settings_continue_toggle(void);     /* 0 if not saved; the row retains its old value */
+int settings_save(void);               /* the choice and the controls as they are now */
 
 #endif
