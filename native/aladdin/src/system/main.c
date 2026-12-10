@@ -16,10 +16,13 @@
 #include "data/data.h"
 #include "data/level_tables.h"
 #include "input/controls.h"
+#include "input/launch_bindings.h"
 #include "map/map.h"
 #include "nshvc/nshvc.h"
 #include "pause/menu.h"
 #include "pause/slot_grid.h"
+#include "system/launch_continue.h"
+#include "system/launch_options.h"
 #include "system/runahead.h"
 #include "system/screen_mode.h"
 #include "system/settings.h"
@@ -36,6 +39,7 @@ static void init(void)
 {
     data_load();
     settings_load();
+    launch_bindings_apply();
     screen_mode_start();
     view_init();
     PowerOn();
@@ -196,7 +200,7 @@ static void update(const nshvc_input *input)
     }
     record_input(input);
     screen_mode_update();
-    if (DevSaves(nshvc_updates())) {    /* a developer's load ended the update (dev_saves.c) */
+    if ((nshvc_updates() == 0 && launch_continue()) || DevSaves(nshvc_updates())) {
         between_update_end();
         return;
     }
@@ -236,6 +240,7 @@ int main(int argc, char **argv)
 {
     static nshvc_game game;
 
+    launch_parse(&argc, argv);
     runahead_init(argc, argv);
     game.title = "Aladdin";
     game.id = "aladdin";
