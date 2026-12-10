@@ -244,7 +244,7 @@ int main(int argc, char **argv)
 
     launch_parse(&argc, argv);
     runahead_init(argc, argv);
-    companion_start(argc, argv);
+    companion_start();
     game.title = "Aladdin";
     game.id = "aladdin";
     game.save_in_game_folder = 1;   /* saves beside the program, not in the system's folders (PAUSE.md, "Saved") */

@@ -3,7 +3,7 @@
 
 /* Off unless an endpoint is set at launch. Sample only the real world at the
    start of an update, after runahead_begin has put it back. */
-void companion_start(int argc, char **argv);
+void companion_start(void);
 void companion_update(void);
 
 #endif

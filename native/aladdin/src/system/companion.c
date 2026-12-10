@@ -1,6 +1,7 @@
 /* Read-only companion feed. One real update, not a draw or an ahead step.
    The protocol and the field sources are in docs/aladdin/native/COMPANION.md. */
 #include "system/companion.h"
+#include "system/launch_options.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -289,10 +290,17 @@ static void start(const char *endpoint) { (void)endpoint; fprintf(stderr, "compa
 void companion_update(void) {}
 #endif
 
-void companion_start(int argc, char **argv)
+static const char *flag_endpoint;
+
+static int set_endpoint(const char *value)
 {
-    const char *endpoint = getenv("ALADDIN_COMPANION_SOCKET");
-    for (int i = 1; i < argc; i++)
-        if (!strcmp(argv[i], "--companion-socket")) endpoint = ++i < argc ? argv[i] : "";
+    flag_endpoint = value;
+    return 1;
+}
+LAUNCH_OPTION(companion, "--companion-socket", "PATH|HOST:PORT", "Read-only state feed (private Unix path or loopback TCP)", set_endpoint)
+
+void companion_start(void)
+{
+    const char *endpoint = flag_endpoint ? flag_endpoint : getenv("ALADDIN_COMPANION_SOCKET");
     if (endpoint && *endpoint) start(endpoint);
 }
