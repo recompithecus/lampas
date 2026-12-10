@@ -37,7 +37,7 @@ static uint64_t hash(const uint8_t *p, size_t n)
     return h;
 }
 
-static void name_of(int slot, char *out, size_t n) { snprintf(out, n, "save_%02d", slot); }
+void saves_name(int slot, char *out, size_t n) { snprintf(out, n, "save_%02d", slot); }
 
 /* ---- the capture ---- */
 
@@ -200,7 +200,7 @@ static uint8_t *read_file(int slot, size_t *n)
     *n = 0;
     if (!f)
         return NULL;
-    name_of(slot, name, sizeof name);
+    saves_name(slot, name, sizeof name);
     got = nshvc_save_read(name, f, (uint32_t)cap);
     if (got < 0) {
         free(f);
@@ -280,7 +280,7 @@ int saves_write(int slot, const SaveCapture *c)
     h = hash(f, n - 8);
     for (i = 0; i < 8; i++)
         f[n - 8 + (size_t)i] = (uint8_t)(h >> (8 * i));
-    name_of(slot, name, sizeof name);
+    saves_name(slot, name, sizeof name);
     i = nshvc_save_write(name, f, (uint32_t)n) == 0;
     free(f);
     saves_scan();
