@@ -24,11 +24,12 @@ enum { O_TINT = 3, O_PANEL, O_DYN };    /* overlay numbers (the pause menu uses 
 #define HINT_Y 246
 #define CHOICE_Y 258
 #define PAGE_Y 262
+#define FOOTER_Y 240                    /* in the save grid only; hint + page shift down to make room */
 #define CAPTION_H 22                    /* the gap under a picture and its two caption lines */
 #define BORDER 4
 
 typedef struct {
-    int sel, asking, answer, rev;
+    int sel, footer_focus, asking, answer, rev;
     char line[40];
     char choices[3][24];
     char hint[48];                      /* the choose and back hint, in the names of the device in use */
@@ -62,7 +63,7 @@ static void box_of(int n, int *x, int *y, int *w, int *h)
     int cw = m.spec.pic_w + 2 * BORDER, ch = m.spec.pic_h + 2 * BORDER, rh = ch + CAPTION_H;
     int col = n % m.spec.cols, row = n / m.spec.cols;
     int gx = (MENU_W - 2 * SIDE - m.spec.cols * cw) / (m.spec.cols + 1);
-    int gy = (AREA_H - m.spec.rows * rh) / (m.spec.rows + 1);
+    int gy = (AREA_H - (m.spec.footer ? 6 : 0) - m.spec.rows * rh) / (m.spec.rows + 1);
 
     if (gx < 0) gx = 0;
     if (gy < 0) gy = 0;
@@ -145,7 +146,7 @@ static void draw_dynamic(uint32_t *px, int d)
 
     for (n = 0; n < per; n++) {
         const SlotCell *c;
-        int x, y, w, h, sel = first + n == m.v.sel;
+        int x, y, w, h, sel = !m.v.footer_focus && first + n == m.v.sel;
 
         if (first + n > last_cell())
             break;
@@ -175,10 +176,14 @@ static void draw_dynamic(uint32_t *px, int d)
             menu_art_text(px, d, m.v.choices[i], sel ? MENU_PAL_CREAM : MENU_PAL_GOLD, left + xs[i], CHOICE_Y, 1);
         }
     } else {
-        caption(px, d, 0, HINT_Y, MENU_W, m.v.hint, MENU_PAL_GOLD);
+        if (m.spec.footer) {
+            snprintf(buf, sizeof buf, m.v.footer_focus ? "( %s )" : "%s", m.spec.footer());
+            caption(px, d, 0, FOOTER_Y, MENU_W, buf, m.v.footer_focus ? MENU_PAL_CREAM : MENU_PAL_GOLD);
+        }
+        caption(px, d, 0, HINT_Y + (m.spec.footer ? 7 : 0), MENU_W, m.v.hint, MENU_PAL_GOLD);
         if (m.spec.pages > 1) {
             snprintf(buf, sizeof buf, "%s PAGE %d OF %d %s", m.v.prev, page() + 1, m.spec.pages, m.v.next);
-            caption(px, d, 0, PAGE_Y, MENU_W, buf, MENU_PAL_CREAM);
+            caption(px, d, 0, PAGE_Y + (m.spec.footer ? 4 : 0), MENU_W, buf, MENU_PAL_CREAM);
         }
     }
 }
@@ -347,12 +352,20 @@ SlotResult slot_grid_update(const nshvc_input *in)
     if (click) {
         int c = cell_at((float)cx, (float)cy);
 
+        if (m.spec.footer && cy >= FOOTER_Y - 2 && cy < FOOTER_Y + 10 &&
+            abs(2 * cx - MENU_W) <= menu_art_text_w(m.spec.footer()) + 24) {
+            m.v.footer_focus = 1;
+            sound();
+            return ev(SLOT_FOOTER, -1, 0);
+        }
         if (c >= 0) {
+            m.v.footer_focus = 0;
             m.v.sel = c;
             sound();
             return ev(SLOT_CHOSEN, c, 0);
         }
-        if (m.spec.pages > 1 && cy >= PAGE_Y - 4 && cy < PAGE_Y + 12) {
+        int py = PAGE_Y + (m.spec.footer ? 4 : 0);
+        if (m.spec.pages > 1 && cy >= py - 4 && cy < py + 12) {
             if (cx < MENU_W / 2 - 40) { turn_page(-1); sound(); }
             else if (cx >= MENU_W / 2 + 40) { turn_page(1); sound(); }
         }
@@ -360,7 +373,10 @@ SlotResult slot_grid_update(const nshvc_input *in)
     }
     if (k->prev && m.spec.pages > 1) { turn_page(-1); sound(); }
     else if (k->next && m.spec.pages > 1) { turn_page(1); sound(); }
-    else if (dir) {
+    else if (m.v.footer_focus) {
+        if (dir & PAD_UP) { m.v.footer_focus = 0; sound(); }
+        else if (k->confirm) { sound(); return ev(SLOT_FOOTER, -1, 0); }
+    } else if (dir) {
         int n = m.v.sel % per_page(), col = n % m.spec.cols, row = n / m.spec.cols, was = m.v.sel;
 
         if (dir & PAD_LEFT) {
@@ -375,8 +391,10 @@ SlotResult slot_grid_update(const nshvc_input *in)
             if (row == 0) return ev(SLOT_NONE, -1, 0);
             m.v.sel -= m.spec.cols;
         } else {
-            if (row == m.spec.rows - 1) return ev(SLOT_NONE, -1, 0);
-            m.v.sel += m.spec.cols;
+            if (row == m.spec.rows - 1) {
+                if (!m.spec.footer) return ev(SLOT_NONE, -1, 0);
+                m.v.footer_focus = 1;
+            } else m.v.sel += m.spec.cols;
         }
         if (m.v.sel > last_cell()) {
             if (page() == was / per_page()) {   /* a move on the page to a place with no cell: none */

@@ -210,9 +210,10 @@ static uint8_t *read_file(int slot, size_t *n)
     return f;
 }
 
-void saves_scan(void)
+/* On write the engine only promises to queue a file. Verify the read-back before advancing last-save. */
+static int scan(int written, const uint8_t *expected_hash)
 {
-    int s;
+    int s, found = 0;
 
     scanned = 1;
     for (s = 0; s < SAVE_SLOTS; s++) {
@@ -229,6 +230,8 @@ void saves_scan(void)
         } else {
             int i;
 
+            if (s == written && !memcmp(expected_hash, f + n - 8, 8))
+                found = 1;
             si->state = SAVE_USED;
             for (i = 0; i < SAVE_PIC_W * SAVE_PIC_H; i++)
                 si->pic[i] = get32(f + HEAD + 4u * (unsigned)i);
@@ -236,13 +239,48 @@ void saves_scan(void)
         }
         free(f);
     }
+    return found;
 }
+
+void saves_scan(void) { scan(-1, NULL); }
 
 const SaveInfo *saves_info(int slot)
 {
     if (!scanned)
         saves_scan();
     return &infos[slot < 0 || slot >= SAVE_SLOTS ? 0 : slot];
+}
+
+/* Version 1: "ALS1", zero-based slot, write counter (u64 LE). Not part of a slot or snapshot. */
+static int read_order(uint64_t *seq)
+{
+    uint8_t b[14];
+    *seq = 0;
+    if (nshvc_save_read("last-save", b, sizeof b) != 13 || memcmp(b, "ALS1", 4) || b[4] >= SAVE_SLOTS)
+        return -1;
+    for (int i = 0; i < 8; i++)
+        *seq |= (uint64_t)b[5 + i] << (8 * i);
+    return *seq ? b[4] : -1;
+}
+
+int saves_last_written(void)
+{
+    uint64_t seq;
+    return read_order(&seq);
+}
+
+static void remember_write(int slot)
+{
+    uint8_t b[13] = { 'A', 'L', 'S', '1' };
+    uint64_t seq, check_seq;
+    read_order(&seq);
+    if (seq != UINT64_MAX) seq++;
+    b[4] = (uint8_t)slot;
+    for (int i = 0; i < 8; i++) b[5 + i] = (uint8_t)(seq >> (8 * i));
+    if (nshvc_save_write("last-save", b, sizeof b) != 0 || read_order(&check_seq) != slot || check_seq != seq) {
+        nshvc_save_delete("last-save");   /* never deliberately keep an older hint */
+        fprintf(stderr, "save: cannot record save order; Continue will use file times\n");
+    }
 }
 
 int saves_write(int slot, const SaveCapture *c)
@@ -282,8 +320,11 @@ int saves_write(int slot, const SaveCapture *c)
         f[n - 8 + (size_t)i] = (uint8_t)(h >> (8 * i));
     saves_name(slot, name, sizeof name);
     i = nshvc_save_write(name, f, (uint32_t)n) == 0;
+    if (i && scan(slot, f + n - 8))
+        remember_write(slot);
+    else
+        i = 0;
     free(f);
-    saves_scan();
     return i;
 }
 
