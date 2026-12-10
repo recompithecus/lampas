@@ -12,6 +12,7 @@
 #include "game/beaten.h"
 #include "nshvc/nshvc.h"
 #include "system/saves.h"
+#include "system/save_file.h"
 #include "system/snapshot.h"
 #include "system/state.h"
 #include "system/system.h"
@@ -319,11 +320,15 @@ int saves_write(int slot, const SaveCapture *c)
     for (i = 0; i < 8; i++)
         f[n - 8 + (size_t)i] = (uint8_t)(h >> (8 * i));
     saves_name(slot, name, sizeof name);
-    i = nshvc_save_write(name, f, (uint32_t)n) == 0;
-    if (i && scan(slot, f + n - 8))
+    SaveFile before, after;
+    int existed = save_file_probe(name, &before);
+    /* scan() drains the writer. Identical old bytes alone do not prove that the replacement happened. */
+    i = existed != FILE_UNKNOWN && nshvc_save_write(name, f, (uint32_t)n) == 0 && scan(slot, f + n - 8) &&
+        save_file_probe(name, &after) == FILE_PRESENT && (existed == FILE_MISSING || save_file_changed(&before, &after));
+    if (i)
         remember_write(slot);
     else
-        i = 0;
+        fprintf(stderr, "save: could not confirm write to slot %d\n", slot + 1);
     free(f);
     return i;
 }

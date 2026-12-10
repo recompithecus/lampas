@@ -22,6 +22,7 @@ View view = { .w = VIEW_ORIGINAL_W, .h = VIEW_ORIGINAL_H };
 /* This fixture is a numbered stage, not a special level with a title. */
 const char *BeatenTitle(unsigned part, unsigned stage) { (void)part; (void)stage; return NULL; }
 static const char *dir;
+const char *host_save_dir(void) { return dir; }
 static uint8_t world[2000];
 static uint32_t mark = 0x1234;
 
@@ -43,7 +44,7 @@ int nshvc_save_write(const char *name, const void *data, uint32_t size)
     path(name, p, sizeof p);
     snprintf(t, sizeof t, "%s.new", p);
     if (!(f = fopen(t, "wb")))
-        return -1;
+        return 0;                       /* engine accepted the job; its worker could not open .new */
     fwrite(data, 1, size, f);
     fclose(f);
     remove(p);
@@ -176,17 +177,22 @@ int main(int argc, char **argv)
     /* a failed write leaves the old slot: the folder is made unwritable for the temporary name */
     {
         char p[1024];
-        FILE *f;
+        uint8_t order[13], after[14];
 
         path("save_03.new", p, sizeof p);
         mkdir(p, 0755);                 /* the temporary's name is a folder: fopen fails */
+        memcpy(world, keep, sizeof world);
+        say("identical bytes before the blocked write", saves_load(3) && !memcmp(world, keep, sizeof world));
+        say("read prior order", nshvc_save_read("last-save", order, sizeof order) == 13);
+        say("queued but failed identical overwrite refused", saves_write(3, &c) == 0);
+        say("no counter bump on failed identical overwrite", nshvc_save_read("last-save", after, sizeof after) == 13 && !memcmp(order, after, 13));
         c.sequence = 3;
         say("write refused when the temporary cannot be made", saves_write(3, &c) == 0);
         saves_scan();
         say("failed write keeps the last successful slot", saves_last_written() == 1);
         say("old slot 3 intact after the failed write", saves_info(3)->state == SAVE_USED && !strcmp(saves_info(3)->line1, "LEVEL 2.3"));
         rmdir(p);
-        (void)f;
+
     }
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails != 0;
