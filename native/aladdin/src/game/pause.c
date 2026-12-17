@@ -9,8 +9,8 @@
 #include "pause/menu.h"
 #include "system/state.h"
 #include "system/task.h"
+#include "system/system.h"
 
-#define START_HIGH 0x10             /* Start, in a pad word's high byte */
 #define FULL_BRIGHTNESS 0x0F
 
 /*
@@ -25,7 +25,7 @@ TaskRun PauseCheck(Task *t)
 {
     (void)task_enter(t);
     if (g.pause_cooldown || (g.brightness & 0x0F) != FULL_BRIGHTNESS
-        || (g.pause_block | g.play_mode | g.play_starts) || !((g.pad1_pressed >> 8) & START_HIGH)) {
+        || (g.pause_block | g.play_mode | g.play_starts) || !(g.pad1_pressed & PAD_START)) {
         if (g.pause_cooldown)
             g.pause_cooldown--;
     } else {

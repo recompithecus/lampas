@@ -1,8 +1,8 @@
 /*
  * frame_step.c: one frame of play: the actors' turns (the actor loop),
  * then the scroll, the map's tile changes, the play time, the palette and
- * sequence steps, and the sprites, with the frame's queues marked ready for
- * the vertical blank.
+ * sequence steps, and the sprites, with the frame marked built for the
+ * picture.
  */
 #include "actor/actor.h"
 #include "game/game.h"
@@ -21,21 +21,21 @@
  * WHAT IT DOES: One frame of play: the player's turn and every other
  * actor's (the actor loop), the scroll and the map, the play time, the
  * sequence and palette cycle steps (not while paused or with pause_block
- * set), and the sprites; the frame's sprites, tile block and VRAM queues
- * are then marked ready.
- * HOW: The player's place kept as the frame began; the tile block queue
- * emptied and the frame not ready; PlayerLoop, OamBuildBegin, ActorLoop,
+ * set), and the sprites; the frame is then marked built (its sprites and
+ * layer edges go to the picture at the frame's end).
+ * HOW: The player's place kept as the frame began; the frame not built;
+ * PlayerLoop, OamBuildBegin, ActorLoop,
  * ScrollUpdate, TileChangesApply, LayersScroll, PlacementsScroll,
  * PlayTimeTick; the range point = the view's corner + $80 each way;
- * SequencesStep, PaletteCyclesStep; ActorsInView, OamDrawActors; the three
- * marks counted up; BgFollowLayers. An actor's TaskExec (system/task.h)
+ * SequencesStep, PaletteCyclesStep; ActorsInView, OamDrawActors; the mark
+ * counted up (the original also counted up its tile-block and VRAM queues'
+ * marks, $1BE6 and $0858: those writes go at once here); BgFollowLayers. An actor's TaskExec (system/task.h)
  * ends the frame where it happens: true then, and nothing after it runs.
  */
 bool FrameStep(void)
 {
     g.frame_start_x = g.actors[0].x;
     g.frame_start_y = g.actors[0].y;
-    g.tile_blocks_count = 0;
     g.frame_ready = 0;
     PlayerLoop();
     if (task_exec_pending())
@@ -58,8 +58,6 @@ bool FrameStep(void)
     ActorsInView();
     OamDrawActors();
     g.frame_ready++;
-    g.tile_blocks_pending++;
-    g.vram_queue_pending++;
     BgFollowLayers();
     return false;
 }

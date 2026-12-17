@@ -122,9 +122,9 @@ static bool ledge_jump(Actor *a)
             a->speed_x = (int32_t)((a->speed_x & ~0xFFFF) | (uint16_t)(speed16(a) + 0x80));
         return true;
     }
-    if (!a->own.bytes[G_IN_AIR])
+    if (!a->own.guard.in_air)
         return false;
-    a->own.bytes[G_IN_AIR] = 0;
+    a->own.guard.in_air = 0;
     if (d < 0x40 && !(RandomFromList(0x4C >> 1) & 0xFF))
         return false;
     if (!ledge_above(a, 0x0060, 0x05, 0x20, &p, &left))
@@ -226,7 +226,7 @@ void guard_chase(Actor *a)
         return;
     }
     d = (uint16_t)(d + 0x0110);
-    if (d >= 0x02E0 && !a->own.bytes[G_SHOWN]) {
+    if (d >= 0x02E0 && !a->own.guard.shown) {
         g.screen_signal = 0x40;
         a->resume = G_GIVE_UP;
         return;

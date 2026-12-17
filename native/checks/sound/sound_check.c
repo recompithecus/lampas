@@ -9,12 +9,13 @@
  * the DSP's cycle in its sample, the address (16 bits), the byte. From it this
  * reads what the original's driver did, and when:
  *   - its start (timer 0's target, $FA = $40): the native driver starts on the
- *     data sound.c builds from cart.dat, as the game's power-on does;
+ *     bank sound.c decodes from cart.dat, as the game's power-on does;
  *   - each command it took (its echo of the command on port 3, $F7, written
- *     once the command has run): the same command to the native driver. A
+ *     once the command has run): the same request to the native driver. A
  *     song upload ($FA) is the song whose list's bytes the original received,
  *     given by SongPlay; a fade ($F5, $F6) has the speed the original
- *     stored ($C7-$C8); the port 1 value is 0, as the game leaves it;
+ *     stored ($C7-$C8: the game gives its high byte, the low one is 0); the
+ *     port 1 value is 0, as the game leaves it;
  *   - each tick (its step of $B0 after the timer's count, $B1, is written
  *     nonzero): the native driver's tick.
  * Before each tick both sides' voices are compared: what the DSP's registers
@@ -45,16 +46,23 @@
 #include "audio/sound.h"
 #include "data/data.h"
 
+/* the game's runahead, which sound.c and music.c ask: none here */
+int runahead_ahead(void) { return 0; }
+int runahead_guard(void) { return 0; }
+int runahead_headless(void) { return 1; }
+
+#define SONG_AT 0x0D20     /* where the original received a song (its list's one block) */
+
 /* ---- the engine's calls, kept ---- */
 
 typedef struct {
     uint16_t start, loop;       /* the sample, by its place in the sound data */
     int adsr_on, a, dr, sl, sr, gain;
     int pitch, left, right, echo;
-} Voice;
+} VoiceSeen;
 
 typedef struct {
-    Voice v[8];
+    VoiceSeen v[8];
     int main_l, main_r, evol_l, evol_r, efb, edl, fir[8], writes, mute, noise;
     uint8_t kon, koff;
     uint16_t kon_start[8], kon_loop[8];
@@ -65,14 +73,22 @@ static Mix nat;
 #define SAMPLES_MAX 256
 static struct { const uint8_t *p; uint32_t size, loop; } loaded[SAMPLES_MAX];
 static uint32_t nloaded;
-static const uint8_t *data_base;
 
+/* a loaded sample's place in the sound memory: its bytes are in sample list 2's blocks */
 static void sample_place(nshvc_sample s, uint16_t *start, uint16_t *loop)
 {
     *start = *loop = 0xFFFF;
-    if (s.id >= 1 && s.id <= nloaded && data_base) {
-        *start = (uint16_t)(loaded[s.id - 1].p - data_base);
-        *loop = (uint16_t)(*start + loaded[s.id - 1].loop);
+    if (s.id >= 1 && s.id <= nloaded) {
+        int n = sound_list_blocks(2), k;
+
+        for (k = 0; k < n; k++) {
+            SoundBlock b = sound_list_block(2, (unsigned)k);
+
+            if (loaded[s.id - 1].p >= b.bytes && loaded[s.id - 1].p < b.bytes + b.length) {
+                *start = (uint16_t)(b.to + (loaded[s.id - 1].p - b.bytes));
+                *loop = (uint16_t)(*start + loaded[s.id - 1].loop);
+            }
+        }
     }
 }
 
@@ -158,7 +174,7 @@ static void org_voices(void)
 
     for (v = 0; v < 8; v++) {
         const uint8_t *r = &dsp[v * 16];
-        Voice *o = &org.v[v];
+        VoiceSeen *o = &org.v[v];
         uint16_t e = (uint16_t)(dsp[0x5D] * 0x100 + r[4] * 4);
 
         o->start = (uint16_t)(ram[e] | ram[(uint16_t)(e + 1)] << 8);
@@ -206,7 +222,7 @@ static int compare(void)
 #define CMP(w, v, a, b) do { if ((long)(a) != (long)(b)) { say(w, v, (long)(a), (long)(b)); bad = 1; } } while (0)
     org_voices();
     for (v = 0; v < 8; v++) {
-        const Voice *o = &org.v[v], *n = &nat.v[v];
+        const VoiceSeen *o = &org.v[v], *n = &nat.v[v];
         CMP("sample start", v, o->start, n->start);
         CMP("sample loop", v, o->loop, n->loop);
         CMP("ADSR on", v, o->adsr_on, n->adsr_on);
@@ -244,12 +260,13 @@ static int compare(void)
     return bad;
 }
 
-/* the messages sound.c sent, taken; uploads too unless `keep_uploads` is 0 */
-static void take_sent(int keep_uploads)
+/* the messages sound.c sent, taken; the sets' load's two stops too unless `keep_stops` is 0 (the original's are its own
+   $F9s, which this takes as they come) */
+static void take_sent(int keep_stops)
 {
     uint32_t i;
     for (i = 0; i < nsent; i++)
-        if (keep_uploads || sent[i][0] != MUSIC_UPLOAD)
+        if (keep_stops || sent[i][0] != MUSIC_REQUEST)
             music_take(sent[i], sent_size[i]);
     nsent = 0;
 }
@@ -264,7 +281,7 @@ static int song_received(void)
         if (n != 1)
             continue;
         b = sound_list_block(list, 0);
-        if (b.to == DATA_SONG_BLOCKS && !memcmp(&ram[b.to], b.bytes, b.length))
+        if (b.to == SONG_AT && !memcmp(&ram[b.to], b.bytes, b.length))
             return (int)list;
     }
     return -1;
@@ -325,13 +342,6 @@ int main(int argc, char **argv)
             /* the driver's start: the game's power-on load (its two set
                uploads come as the original's own $F9s) */
             SoundSetsLoad();
-            data_base = NULL;
-            for (i = 0; i < (int)nsent; i++)
-                if (sent[i][0] == MUSIC_START) {
-                    MusicStart m;
-                    memcpy(&m, sent[i], sizeof m);
-                    data_base = m.data->bytes;
-                }
             take_sent(0);
             started = 1;
             in_command = 0;
@@ -356,9 +366,9 @@ int main(int argc, char **argv)
                 take_sent(1);
                 songs++;
             } else if (v == 0xF5 || v == 0xF6) {
-                driver_command(v, (uint16_t)(ram[0xC7] | ram[0xC8] << 8), 0);
+                driver_request(v, ram[0xC8]);
             } else {
-                driver_command(v, 0, 0);
+                driver_request(v, 0);
             }
         }
     }

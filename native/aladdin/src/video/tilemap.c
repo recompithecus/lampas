@@ -7,12 +7,12 @@
 
 /*
  * @routine 81:95B8 TextLayerFill
- * WHAT IT DOES: Fills the whole text layer's map with one map word.
+ * WHAT IT DOES: Fills the whole text layer's map with one cell.
  */
-void TextLayerFill(uint16_t entry)
+void TextLayerFill(TextCell cell)
 {
     for (int i = 0; i < 32 * 32; i++)
-        g.text_map[i] = entry;
+        g.text_map[i] = cell;
 }
 
 /*
@@ -22,7 +22,7 @@ void TextLayerFill(uint16_t entry)
  */
 void TextLayerClear(void)
 {
-    TextLayerFill(0x0020);
+    TextLayerFill((TextCell){ .tile = 0x20 });
     g.text_map_upload++;
 }
 
@@ -33,19 +33,16 @@ void TextLayerClear(void)
  */
 void TextLayerClearFront(void)
 {
-    TextLayerFill(0x2020);
+    TextLayerFill((TextCell){ .tile = 0x20, .priority = 1 });
     g.text_map_upload++;
 }
 
 /*
  * @routine 81:95F5 VramFillMap
- * WHAT IT DOES: Fills a map's first 32 x 32 page with one map word (the
- * record's callers name $4000 and $4800: the backdrop's and the play
- * field's).
+ * WHAT IT DOES: Fills a map's first 32 x 32 screen with one map word (the
+ * record's callers name the backdrop's and the play field's).
  */
 void VramFillMap(VideoMap map, uint16_t entry)
 {
-    static const uint16_t first_word[VIDEO_MAP_KINDS] = { 0x4000, 0x4800, 0x5C00 };
-
-    vram_fill(first_word[map], entry, 32 * 32);
+    video_map_fill(map, 0, 0, 32, 32, entry);
 }

@@ -122,7 +122,7 @@ static void trace_line(void)
                 if (getenv("ALADDIN_DEV_ACTORS")[0] == '2') {         /* =2: the kind's own bytes too */
                     fprintf(stderr, " own=");
                     for (b = 0; b < 32; b++)
-                        fprintf(stderr, "%02X", g.actors[i].own.bytes[b]);
+                        fprintf(stderr, "%02X", actor_own_raw(&g.actors[i])[b]);
                 }
                 fprintf(stderr, " resume=%X\n", (unsigned)g.actors[i].resume);
             }
@@ -131,9 +131,9 @@ static void trace_line(void)
 
 static void step(const nshvc_input *input)
 {
-    NmiHandler();
+    FrameTick();
     TaskScheduler(input);
-    NmiPictureWork();
+    FramePictureSend();
 }
 
 /*
@@ -196,7 +196,7 @@ static void update(const nshvc_input *input)
         return;
     }
     if (DevMapDumpHeld()) {
-        NmiPictureWork();
+        FramePictureSend();
         between_update_end();
         return;
     }

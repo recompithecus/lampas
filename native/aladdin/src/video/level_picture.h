@@ -13,7 +13,6 @@
 #define PIC_SCREEN 256
 #define PIC_WINDOW_H 224
 #define PIC_LINE_OFFSET 1       /* the picture's first row shows the layer's row scroll y + 1 (the SNES's one line offset, kept by the engine) */
-#define PIC_VRAM_WORDS 0x8000
 #define PIC_ZERO_MAGENTA 0      /* colour 0 of a layer: flat magenta */
 #define PIC_ZERO_BACKDROP 2     /* colour 0 of a layer: the palette's colour 0 */
 
@@ -38,10 +37,8 @@ uint16_t PicPlaceWord(unsigned place);                  /* the screen map's word
 /* the part of a layout (screen map place `first`, cols x rows screens) at left, top, w x h pixels */
 Pic PicLayout(unsigned first, unsigned cols, unsigned rows, int zero, int left, int top, int w, int h);
 Pic PicCompose(const Pic *field, const Pic *back, int ox, int oy);
-const uint16_t *PicVram(void);                          /* the video memory as the loads wrote it while the shadow is on */
-/* the level loaded as LevelLoad does, its video writes kept in PicVram until PicShadowOff */
+/* the level loaded as LevelLoad does, from empty tiles and backdrop maps: PicDrawTile draws the tiles it wrote */
 void PicLevelLoad(unsigned level, PicLoaded *loaded);
-void PicShadowOff(void);
 
 /* The level's start picture's crop, LEVEL_PICTURE_W x LEVEL_PICTURE_H pixels as 0xRRGGBB, row by row, into rgb. It loads the
    level (as above), so the game's state, its video memory and the tasks the level's set-up starts are the level's after it:
@@ -50,7 +47,7 @@ void PicShadowOff(void);
 int LevelPicture(unsigned level, uint32_t *rgb);
 
 /* The pictures of every level of the list, made once when the game is built (tools/make_pictures.sh: ALADDIN_MAKE_PICTURES=FILE
-   runs LevelPicture for each and writes FILE, which is packaged beside cart.dat) and read here. 0xAARRGGBB, LEVEL_PICTURE_W x
+   runs LevelPicture for each and writes FILE, which is packaged beside game.dat) and read here. 0xAARRGGBB, LEVEL_PICTURE_W x
    LEVEL_PICTURE_H, or NULL when the file is missing or not valid (the whole file is refused) or the level has none. */
 const uint32_t *LevelPictureOf(unsigned level);
 void LevelPicturesMake(uint64_t update);    /* called each update: at update 1 with ALADDIN_MAKE_PICTURES set, writes the file and ends the run */

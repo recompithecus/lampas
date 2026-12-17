@@ -9,24 +9,24 @@
 #include "actor/actor_own.h"
 #include "system/state.h"
 #include "video/video.h"
+#include "video/video_internal.h"
 
-#define WIPE_TABLE 0x0100u          /* the window table the wipe writes (the original's $7E:F500) in g.line_data: a word a scanline, left then right */
-#define WIPE_ROWS 256u
+#define WIPE_ROWS 256u              /* the rows the wipe clears (the original's table at $7E:F500, a pair a row) */
 
 /* a - b, 0 when below; a - b, $FF when below; a + b, $FF when past */
 static uint8_t less_or_0(uint8_t a, uint8_t b) { return a >= b ? (uint8_t)(a - b) : 0x00; }
 static uint8_t less_or_ff(uint8_t a, uint8_t b) { return a >= b ? (uint8_t)(a - b) : 0xFF; }
 static uint8_t more_or_ff(uint8_t a, uint8_t b) { return a + b > 0xFF ? 0xFF : (uint8_t)(a + b); }
 
+/* a row of the circle's window (window effect 2's, g.circle_window) */
 static void edges_at(uint8_t row, uint8_t left, uint8_t right)
 {
-    g.line_data[WIPE_TABLE + 2u * row] = left;
-    g.line_data[WIPE_TABLE + 2u * row + 1] = right;
+    lines_window_row_set(&g.circle_window, row, left, right);
 }
 
 /*
  * @routine 81:B2D9 CircleWipePlot
- * WHAT IT DOES: Puts one step of the circle into the window table: its
+ * WHAT IT DOES: Puts one step of the circle into the circle's window: its
  * eight symmetric points as the left and right edges of four scanlines.
  * HOW: The spans centre x -/+ x and -/+ y, held to 0..$FF; the scanlines
  * centre -/+ x and -/+ y, $FF (outside the picture) when past it; the -/+ y
@@ -46,7 +46,7 @@ static void plot(uint8_t cx, uint8_t cy, uint8_t x, uint8_t y)
 /*
  * @routine 81:B264 CircleWipeStep
  * WHAT IT DOES: Draws the wipe's circle of radius `radius` round the point
- * x, y into the window table, when the point is on the screen; returns 1
+ * x, y into the circle's window, when the point is on the screen; returns 1
  * when it drew.
  * HOW: The point less the play field's scroll (layer 0's x and y words at
  * its record's +$3A and +$3E, as the original reads them: the fraction byte
@@ -83,13 +83,13 @@ int CircleWipeStep(uint16_t radius, uint16_t x, uint16_t y)
  * @routine 83:EAAF ActorCircleWipeStep
  * WHAT IT DOES: One step of a circle wipe round the actor: its radius (+$45)
  * grows by one and the circle is drawn round its place on the screen (8
- * pixels above its y), into the window table.
+ * pixels above its y), into the circle's window.
  */
 void ActorCircleWipeStep(Actor *a)
 {
     uint16_t x = (uint16_t)(a->x >> 8), y = (uint16_t)(a->y >> 8);
     uint16_t view_x = (uint16_t)(g.layers[0].scroll_x >> 8), view_y = (uint16_t)(g.layers[0].scroll_y >> 8);
 
-    a->own.bytes[OWN_45]++;
-    CircleWipeStep(a->own.bytes[OWN_45], (uint16_t)(x - view_x), (uint16_t)(y - view_y - 8));
+    a->own.wipe.radius++;
+    CircleWipeStep(a->own.wipe.radius, (uint16_t)(x - view_x), (uint16_t)(y - view_y - 8));
 }

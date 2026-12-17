@@ -13,14 +13,14 @@
 #   EXACT_RUNAHEAD=N: runahead ahead steps for A, M and B (default 0).
 #   EXACT_MENU_SAVE=1: after A, the slot is saved again through the pause menu (Escape, Down, Z, Z: SAVE MENU, slot 1 empty or used) by keys
 #   (m.txt: A's keys before U, then those) and B loads that file.
-# Run from the repository root with BIN a build (headless or macOS) whose resources hold cart.dat. Exit 0: as asked.
+# Run from the repository root with BIN a build (headless or macOS) whose resources hold game.dat. Exit 0: as asked.
 set -u
 bin=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 a_play=$2; u=$3; len=$4; b_play=$5; v=$6; fault=${7:-}
 out=${EXACT_OUT:-build/aladdin/native/exact}/$(basename "$a_play" .txt)-$(basename "$b_play" .txt)${fault:+-fault}
 rm -rf "$out"; mkdir -p "$out/save"; out=$(cd "$out" && pwd)
 res=$(dirname "$bin")/../Resources
-[ -f "$res/cart.dat" ] || res=$(dirname "$bin")
+[ -f "$res/game.dat" ] || res=$(dirname "$bin")
 python3 -I - "$a_play" "$u" "$b_play" "$v" "$out/b.txt" "${EXACT_UI:-}" <<'PY'
 import sys
 a, u, b, v, outp, ui = sys.argv[1], int(sys.argv[2]), sys.argv[3], int(sys.argv[4]), sys.argv[5], sys.argv[6]

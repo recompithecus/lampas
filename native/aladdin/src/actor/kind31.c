@@ -16,26 +16,9 @@
 #define TILE_LEFT 0x7FB8        /* the map tiles it leaves above it, left and right */
 #define TILE_RIGHT 0x7FC0
 
-/* its own bytes */
-static uint8_t *own8(Actor *a, int at) { return &a->own.bytes[at]; }
-static uint16_t own16(Actor *a, int at) { return (uint16_t)(a->own.bytes[at] | a->own.bytes[at + 1] << 8); }
-static void set16(Actor *a, int at, uint16_t v)
-{
-    a->own.bytes[at] = (uint8_t)v;
-    a->own.bytes[at + 1] = (uint8_t)(v >> 8);
-}
-
-#define FRAMES OWN_40           /* frames left of a wait or a step */
-#define MET OWN_42              /* 0 waiting; 1 met Aladdin (its wait turns it and it can be downed); $80 leaping */
-#define OFFSET OWN_45           /* (word) the way's offset added to Aladdin's x */
-#define HOME_X OWN_44           /* (word) where it leapt from; then +$45 its aim back */
-#define HOME_Y OWN_46           /* (word) */
-#define AIM OWN_45
-/* ActorGoToPoint's point and set, ActorSpawnLookWait's look: +$48, +$4A, +$4C, +$4D */
-#define GOTO_X OWN_48
-#define GOTO_Y OWN_4A
-#define GOTO_SPEED OWN_4C
-#define LOOK OWN_4D
+/* its own bytes: own.k31 (kind_own.h); ActorGoToPoint's point and set and
+   ActorSpawnLookWait's look are own.point's */
+static inline Kind31Own *own(Actor *a) { return &a->own.k31; }
 
 enum {
     W0_POSE = ACTOR_RESUME_OWN, /* way 0: a frame in, then the rise */
@@ -87,7 +70,7 @@ static int land(Actor *a)
 /* `n` frames counted from the next, at resume point `at` */
 static int count(Actor *a, uint8_t n, int at)
 {
-    *own8(a, FRAMES) = n;
+    own(a)->frames = n;
     a->resume = (uint16_t)at;
     return 1;
 }
@@ -101,7 +84,7 @@ static int spawn_and_hop(Actor *a)
     AnimStart(a, 0x06);
     a->anim_flags |= 0x08;
     a->spawn_at = 0;
-    *own8(a, LOOK) = SPAWN_LOOK;
+    a->own.point.spawn_kind = SPAWN_LOOK;
     a->resume = SPAWN;
     return Kind31Start(a);
 }
@@ -126,7 +109,7 @@ static int within_20(uint16_t base, uint16_t add, uint16_t sub)
  */
 static int drop(Actor *a)
 {
-    *own8(a, MET) = 0;
+    own(a)->met = 0;
     AnimStart(a, 0x03);
     a->anim_flags |= 0x08;
     ActorSpeedXSet(a, 0x06);
@@ -159,9 +142,9 @@ static int walk_way(Actor *a)
         return walk(a);
     case 2:
     case 4:
-        if (--*own8(a, FRAMES))
+        if (--own(a)->frames)
             return walk(a);
-        *own8(a, FRAMES) = 0x20;
+        own(a)->frames = 0x20;
         if ((uint16_t)(pixels(a->x) - player_x() + 0x60) >= 0xC0
             || (uint16_t)(pixels(a->y) - player_y() + 0x40) >= 0x80)
             return walk(a);
@@ -197,7 +180,7 @@ static int walk_way(Actor *a)
 static int walk_start(Actor *a)
 {
     a->spawn_byte = (uint8_t)((a->spawn_byte & 0x18) >> 2);
-    *own8(a, FRAMES) = 1;
+    own(a)->frames = 1;
     return walk_way(a);
 }
 
@@ -205,7 +188,7 @@ static int walk_start(Actor *a)
 static int meet(Actor *a)
 {
     AnimStart(a, 0x00);
-    ++*own8(a, MET);
+    ++own(a)->met;
     ActorFacePlayer(a);
     return walk_start(a);
 }
@@ -251,7 +234,7 @@ int Kind31Start(Actor *a)
         a->anim_flags = (uint8_t)((a->anim_flags | 0x02) & ~0x08);
         a->flags |= 0x90;
         a->probes = k31_probes();
-        *own8(a, MET) = 0;
+        own(a)->met = 0;
         a->facing = 0;
         a->flip = 0;
         if (g.progress_sequence >= 2)
@@ -276,7 +259,7 @@ int Kind31Start(Actor *a)
             a->resume = AHEAD_ONE;
             return 1;
         }
-        set16(a, OFFSET, way == 1 ? 0x70 : way == 2 ? 0x30 : way == 3 ? 0x00 : 0xC0);
+        own(a)->way.offset = (uint16_t)(way == 1 ? 0x70 : way == 2 ? 0x30 : way == 3 ? 0x00 : 0xC0);
         a->resume = NEAR;
         return 1;
     }
@@ -304,7 +287,7 @@ int Kind31Start(Actor *a)
             return 1;
         return spawn_and_hop(a);
     case COUNT:
-        if (--*own8(a, FRAMES))
+        if (--own(a)->frames)
             return 1;
         return spawn_and_hop(a);
     case SPAWN:
@@ -319,7 +302,7 @@ int Kind31Start(Actor *a)
             return r;
         return land(a);
     case NEAR:
-        if (!within_20(own16(a, OFFSET), player_x(), pixels(a->x)))
+        if (!within_20(own(a)->way.offset, player_x(), pixels(a->x)))
             return 1;
         return random_wait(a);
     case AHEAD:
@@ -331,7 +314,7 @@ int Kind31Start(Actor *a)
             return 1;
         return count(a, 0x01, RANDOM_COUNT);
     case RANDOM_COUNT:
-        if (--*own8(a, FRAMES))
+        if (--own(a)->frames)
             return 1;
         break_tiles(a);
         SoundQueueAdd(0x2E);
@@ -386,15 +369,15 @@ int Kind31Start(Actor *a)
             return 1;
         SoundQueueAdd(0x2F);
         AnimStart(a, 0x04);
-        *own8(a, MET) = 0x80;
+        own(a)->met = 0x80;
         a->resume = LEAP_TOP;
         return 8;
     case LEAP_TOP:
-        set16(a, HOME_X, pixels(a->x));
-        set16(a, HOME_Y, pixels(a->y));
-        set16(a, GOTO_X, player_x());
-        set16(a, GOTO_Y, player_y());
-        *own8(a, GOTO_SPEED) = GOTO_SET;
+        own(a)->leap.home_x = pixels(a->x);
+        own(a)->leap.home_y = pixels(a->y);
+        a->own.point.goto_x = player_x();
+        a->own.point.goto_y = player_y();
+        a->own.point.goto_set = GOTO_SET;
         a->resume = TO_HIM;
         return Kind31Start(a);
     case TO_HIM: {
@@ -403,10 +386,10 @@ int Kind31Start(Actor *a)
         r = ActorGoToPoint(a);
         if (!returned(r))
             return r;
-        set16(a, GOTO_X, own16(a, HOME_X));
-        set16(a, GOTO_Y, own16(a, HOME_Y));
-        aim = ActorAimAt(a, own16(a, HOME_X), own16(a, HOME_Y));
-        *own8(a, AIM) = aim;
+        a->own.point.goto_x = own(a)->leap.home_x;
+        a->own.point.goto_y = own(a)->leap.home_y;
+        aim = ActorAimAt(a, own(a)->leap.home_x, own(a)->leap.home_y);
+        own(a)->back.aim = aim;
         a->facing = (uint8_t)(aim ^ 0x10);
         ActorSpeedSetVector(a, GOTO_SET);
         a->facing = aim;
@@ -416,7 +399,7 @@ int Kind31Start(Actor *a)
         ActorSpeedAddVector(a, 0x0C);
         ActorMoveRight(a);
         ActorMoveY(a);
-        if (--*own8(a, FRAMES))
+        if (--own(a)->frames)
             return 1;
         a->resume = TO_HOME;
         return Kind31Start(a);
@@ -431,13 +414,13 @@ int Kind31Start(Actor *a)
         if (!returned(r))
             return r;
         AnimStart(a, 0x00);
-        *own8(a, MET) = 1;
+        own(a)->met = 1;
         a->facing = a->flip;
         a->spawn_byte = 0;
         return walk_way(a);
     case SECOND_STEP:
         AnimStep(a);
-        if (--*own8(a, FRAMES))
+        if (--own(a)->frames)
             return 1;
         a->spawn_byte = 0x07;
         a->spawn_at = 0;
@@ -463,7 +446,7 @@ int Kind31Start(Actor *a)
 int Kind31Second(Actor *a)
 {
     SoundQueueAdd(0x0F);
-    a->own.bytes[OWN_11] = 0;
+    a->own.head.health = 0;
     AnimStart(a, 0x02);
     return count(a, 0x0C, SECOND_STEP);
 }
@@ -477,7 +460,7 @@ int Kind31Second(Actor *a)
  */
 int Kind31Wait(Actor *a)
 {
-    if (*own8(a, MET)) {
+    if (own(a)->met) {
         if (g.level < 7 && pixels(a->x) >= 0x0F00)
             turn(a);
         if (!ActorDownedByShot(a))

@@ -15,7 +15,7 @@
 #define HEALTH_ON_START 7       /* ($7F on a copier whose cartridge RAM reads back: the retail board's open bus fails the test) */
 
 /* its own bytes: +$11, its health: 7; below 0, beaten */
-static int8_t *health(Actor *a) { return (int8_t *)&a->own.bytes[OWN_11]; }
+static int8_t *health(Actor *a) { return &a->own.chain.health; }
 
 enum {
     OWN_TURN = KIND73_OWN_TURN,     /* its own turn: after the chain's piece sends it */

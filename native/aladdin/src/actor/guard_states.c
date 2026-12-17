@@ -23,7 +23,7 @@ RUNAHEAD_KEEP(kept_y)
    health, or a chase step. */
 static void calm(Actor *a)
 {
-    if (a->own.bytes[G_MOVING]) {
+    if (a->own.guard.moving) {
         g.screen_signal &= 0x80;
         return;
     }
@@ -49,7 +49,7 @@ static void hold(Actor *a, bool right)
     uint16_t x = pixels(a->x), px = pixels(g.actors[0].x);
 
     if (right ? view_pos(x) >= view_pos(px) : view_pos(px) >= view_pos(x)) {
-        a->own.bytes[G_STATE] = 0x01;
+        a->own.guard.state = 0x01;
         calm(a);
         return;
     }
@@ -57,7 +57,7 @@ static void hold(Actor *a, bool right)
         a->speed_x = 0;                 /* the original's three words of zeros from +$19: its speed across and accel_x */
         a->accel_x = 0;
     }
-    if (!(a->own.bytes[G_MOVING] | a->own.bytes[G_LANDING]))
+    if (!(a->own.guard.moving | a->own.guard.frames))
         guard_chase_close(a);
 }
 
@@ -70,13 +70,13 @@ static void hold(Actor *a, bool right)
  */
 static void run_off(Actor *a)
 {
-    if (a->own.bytes[G_MOVING]) {
+    if (a->own.guard.moving) {
         g.screen_signal &= 0x80;
         return;
     }
     if (view_add(pixels(g.actors[0].x), 0xC0) < view_pos(pixels(a->x))) {
-        a->own.bytes[G_GONE]++;
-        a->own.bytes[G_STATE] = 0;
+        a->own.guard.gone++;
+        a->own.guard.state = 0;
         a->x = with_pixels(a->x, (uint16_t)((pixels(a->x) & 0x00FF) | 0x3F00));
         a->y = with_pixels(a->y, (uint16_t)((pixels(a->y) & 0x00FF) | 0x3F00));
         return;
@@ -119,7 +119,7 @@ int ActorKind08Wait(Actor *a)
     kept_y = pixels(a->y);
     AnimStep(a);
     ActorPictureSend(a);
-    switch (a->own.bytes[G_STATE]) {
+    switch (a->own.guard.state) {
     case 0:
     case 3:
         break;
@@ -143,7 +143,7 @@ int ActorKind08Wait(Actor *a)
 
         /* past the table's 7 words: no code sets such a state */
         if (!told++)
-            fprintf(stderr, "ActorKind08Wait: state %u (past its table) not converted\n", a->own.bytes[G_STATE]);
+            fprintf(stderr, "ActorKind08Wait: state %u (past its table) not converted\n", a->own.guard.state);
         break;
     }
     }

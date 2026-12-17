@@ -9,20 +9,8 @@
 #define K50_STOMP_SOUND 0x0F    /* the sound when it is downed by a stomp, not a shot */
 #define K50_FALL 0x2F           /* ActorMotionPreset's preset for its fall away */
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of its wait below or on top */
-    uint8_t top;                /* +$41: frames it waits each time ($20 or $40) */
-    uint8_t step;               /* +$42: frames left of a step */
-    uint8_t pose;               /* +$43: its animation: 6 down, 0 up */
-    uint8_t low;                /* +$44: its second state: 7 once its pose came to the lowest of its fall */
-    uint8_t downed;             /* +$45: counted up by Kind50Wait when a shot downs it */
-} Kind50Own;
-
-_Static_assert(sizeof(Kind50Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind50Own *own(Actor *a) { return (Kind50Own *)a->own.bytes; }
+/* its own bytes (kind_own.h) */
+static Kind50Own *own(Actor *a) { return &a->own.k50; }
 
 enum {
     BELOW = ACTOR_RESUME_OWN,   /* each frame hidden below the ground */

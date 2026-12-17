@@ -40,20 +40,19 @@ void JoypadRead(const nshvc_input *input)
    run out. */
 static void demo_input(const nshvc_input *input)
 {
-    uint8_t before = (uint8_t)(g.pad_held[0] >> 8), held;
+    uint16_t before = g.pad_held[0], held;
 
     JoypadRead(input);
-    held = (uint8_t)(((g.pad_held[0] >> 8) & (PAD_START >> 8)) | g.demo_buttons);
-    g.pad_held[0] = (uint16_t)(held << 8);
-    g.pad_pressed[0] = (uint16_t)((held & (uint8_t)~before) << 8);
+    held = (uint16_t)((g.pad_held[0] & PAD_START) | g.demo_buttons);
+    g.pad_held[0] = held;
+    g.pad_pressed[0] = (uint16_t)(held & ~before);
     g.pad_held[1] = 0;
     g.pad_pressed[1] = 0;
     if (--g.demo_input_frames == 0) {
         DemoStep step = demo_step_at(g.demo_input_at);
 
-        /* the original stepped the offset's low byte alone */
-        g.demo_input_at = (uint16_t)((g.demo_input_at & 0xFF00u) | ((g.demo_input_at + 2u) & 0xFFu));
-        g.demo_buttons = (uint8_t)(step.buttons & ~(PAD_START >> 8));
+        g.demo_input_at = demo_step_next(g.demo_input_at);
+        g.demo_buttons = (uint16_t)(step.buttons & ~PAD_START);
         g.demo_input_frames = step.frames;
     }
 }
@@ -79,8 +78,8 @@ void InputRead(const nshvc_input *input)
  * @routine 81:BDE9 ControlsRead
  * WHAT IT DOES: Turns pad 1's buttons into the game's four actions, held
  * and newly pressed, through the button the options give each.
- * HOW: The last two actions' presses are tested against the low byte of
- * the buttons alone (A, X, L, R), as the original's 8-bit tests.
+ * HOW: The last two actions' presses are tested against A, X, L and R
+ * alone (PAD_ACTION_LATE_BUTTONS), as the original tested them.
  */
 void ControlsRead(void)
 {
@@ -89,7 +88,7 @@ void ControlsRead(void)
     g.pad1_held = g.pad_held[0];
     g.pad1_pressed = g.pad_pressed[0];
     for (k = 0; k < 4; k++) {
-        uint16_t pressed = k < 2 ? g.pad1_pressed : (uint16_t)(g.pad1_pressed & 0xFFu);
+        uint16_t pressed = k < 2 ? g.pad1_pressed : (uint16_t)(g.pad1_pressed & PAD_ACTION_LATE_BUTTONS);
 
         g.action_held[k] = (g.pad1_held & g.control_masks[k]) != 0;
         g.action_pressed[k] = (pressed & g.control_masks[k]) != 0;

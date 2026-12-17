@@ -11,7 +11,7 @@ old=$(cd "$2" && pwd); new=$(cd "$3" && pwd)
 out=${PROVE_OUT:-$(pwd)/build/aladdin/native/prove}
 rm -rf "$out"; mkdir -p "$out"
 res=$(dirname "$bin")/../Resources
-[ -f "$res/cart.dat" ] || res=$(dirname "$bin")
+[ -f "$res/game.dat" ] || res=$(dirname "$bin")
 one() {   # file
   f=$1; n=$(basename "$f" .txt)
   case $n in

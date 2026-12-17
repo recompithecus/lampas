@@ -12,7 +12,7 @@
  * WHAT IT DOES: Plays the actor's animation, lets it hurt or be stomped
  * by the player (ActorStompOrHurt), and frees it when it is out of range
  * by box $58; then its parent (the record its own $4C names, as its index
- * in g.actors) counts one fewer in its own $42. ACTOR_ENDED when freed.
+ * in g.actors: kind $A2's sender) counts one fewer throw out in its own $42. ACTOR_ENDED when freed.
  */
 int ActorAnimFreeFar(Actor *a)
 {
@@ -20,7 +20,7 @@ int ActorAnimFreeFar(Actor *a)
     (void)ActorStompOrHurt(a);
     if (!ActorFreeOutOfRange(a, 0x58))
         return ACTOR_GOES_ON;
-    g.actors[a->own.bytes[OWN_4C]].own.bytes[OWN_42]--;
+    g.actors[(uint8_t)a->own.ka2.sender].own.k63.out--;
     return ACTOR_ENDED;
 }
 
@@ -52,7 +52,7 @@ static bool ActorClampAboveFloor(Actor *a, uint16_t offset)
            console's first column takes no entry: the layer's own scroll, the newest height drawn), so it reads word 1 */
         if (view.dx && column == 0)
             column = 1;
-        raw = (uint16_t)(g.text_map[FLOOR_WORDS_AT + column] & 0x01FF);
+        raw = g.text_map[FLOOR_WORDS_AT + column].tile & 0x01FF;
         if (raw >= 0x0100)
             raw |= 0xFF00;
     }

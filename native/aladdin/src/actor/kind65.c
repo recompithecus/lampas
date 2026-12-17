@@ -15,13 +15,8 @@ enum {
     WATCH = ACTOR_RESUME_OWN,   /* each frame until the count changes */
 };
 
-/* its own bytes: +$40, the count it shows */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t shown;              /* +$40 */
-} Kind65Own;
-
-static inline Kind65Own *own(Actor *a) { return (Kind65Own *)a->own.bytes; }
+/* its own bytes: +$40, the count it shows (kind_own.h's Kind65Own) */
+static inline Kind65Own *own(Actor *a) { return &a->own.k65; }
 
 static int show(Actor *a)
 {

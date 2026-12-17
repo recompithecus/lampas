@@ -9,23 +9,8 @@
 #include "system/system.h"
 #include "video/video.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of what it is doing */
-    uint8_t rest;               /* +$41: frames left before it may strike again */
-    uint8_t spare;              /* +$42: counted down each frame; set only by Kind52SpareWay (dead) */
-    uint8_t turn_in;            /* +$43: the variant: frames left to its next turn */
-    uint8_t life;               /* +$44: the variant: frames left of turning toward the player */
-    uint8_t unused_45;          /* +$45 */
-    uint8_t done_turning;       /* +$46: the variant: nonzero once its turning time is over */
-    uint8_t hit_frames;         /* +$47: the second entry's frames left */
-    uint8_t shootable;          /* +$48: nonzero, Kind52Wait tests shots on it */
-} K52Own;
-
-_Static_assert(sizeof(K52Own) <= sizeof(((Actor *)0)->own.bytes), "a view fits the own bytes");
-
-static inline K52Own *k52(Actor *a) { return (K52Own *)a->own.bytes; }
+/* its own bytes (kind_own.h) */
+static inline Kind52Own *k52(Actor *a) { return &a->own.k52; }
 
 enum {
     WAIT_NEAR = ACTOR_RESUME_OWN,   /* until the player comes near */
@@ -86,7 +71,7 @@ static int stand_0(Actor *a)
  */
 int Kind52Start(Actor *a)
 {
-    K52Own *k = k52(a);
+    Kind52Own *k = k52(a);
     uint16_t across;
 
     switch (a->resume) {

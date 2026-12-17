@@ -41,22 +41,22 @@ int Kind91Start(Actor *a)
             a->resume = AFTER;
             return 1;
         case 2:
-            if (!e->own.bytes[G_GONE])
-                e->own.bytes[G_STATE] = 6;
+            if (!e->own.guard.gone)
+                e->own.guard.state = 6;
             return ActorEndPlaced(a);
         case 3:
-            if (e->own.bytes[G_GONE]) {
-                e->own.bytes[G_GONE] = 0;
-                e->own.bytes[G_STATE] = 1;
+            if (e->own.guard.gone) {
+                e->own.guard.gone = 0;
+                e->own.guard.state = 1;
                 e->x = with_pixels(e->x, pixels(a->x));
                 e->y = with_pixels(e->y, pixels(a->y));
             }
             return ActorEndPlaced(a);
         case 4:
-            e->own.bytes[G_BACK_OFF] = 1;
+            e->own.guard.back_off = 1;
             return ActorEndPlaced(a);
         case 5:
-            e->own.bytes[G_BACK_OFF] = 0;
+            e->own.guard.back_off = 0;
             return ActorEndPlaced(a);
         default: {
             static int told;
@@ -70,12 +70,12 @@ int Kind91Start(Actor *a)
         }
         }
     case BEFORE:
-        if (!e->own.bytes[G_GONE] && pixels(a->x) >= pixels(e->x))
-            e->own.bytes[G_STATE] = 4;
+        if (!e->own.guard.gone && pixels(a->x) >= pixels(e->x))
+            e->own.guard.state = 4;
         return 1;
     case AFTER:
-        if (!e->own.bytes[G_GONE] && pixels(e->x) >= pixels(a->x))
-            e->own.bytes[G_STATE] = 5;
+        if (!e->own.guard.gone && pixels(e->x) >= pixels(a->x))
+            e->own.guard.state = 5;
         return 1;
     default:
         return 1;

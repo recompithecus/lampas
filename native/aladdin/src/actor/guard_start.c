@@ -15,8 +15,8 @@
    entry 6, then stopped. */
 static int guard(Actor *a)
 {
-    a->own.bytes[G_STATE] = 0x01;
-    a->own.bytes[G_LANDING] = 0x28;
+    a->own.guard.state = 0x01;
+    a->own.guard.frames = 0x28;
     ActorSpeedXFromA5(a, 0x06);
     AnimStart(a, 1);
     a->resume = G_WALK_IN;
@@ -33,19 +33,19 @@ static int guard(Actor *a)
  */
 static int restart(Actor *a)
 {
-    a->own.bytes[G_CLEARED_40] = 0;
-    a->own.bytes[G_STATE] = 0;
-    a->own.bytes[G_MOVING] = 0;
-    a->own.bytes[G_IN_AIR] = 0;
-    a->own.bytes[G_GONE] = 0;
-    a->own.bytes[G_BACK_OFF] = 0;
+    a->own.guard.cleared = 0;
+    a->own.guard.state = 0;
+    a->own.guard.moving = 0;
+    a->own.guard.in_air = 0;
+    a->own.guard.gone = 0;
+    a->own.guard.back_off = 0;
     g.screen_signal = 0;
     g.rider_kind = 0;
     switch (a->spawn_byte & 0x7F) {
     case 0:
         return guard(a);
     case 12:
-        a->own.bytes[G_SHOWN] = 0x01;
+        a->own.guard.shown = 0x01;
         return guard(a);
     case 1:
         a->resume = G_SCENE_RUNS;
@@ -80,7 +80,7 @@ static int restart(Actor *a)
     case 11:
         /* A5:F00E GuardPlacedHold: put at spot $20, in state 4 (holding
            back while the player is to its left), stopped */
-        a->own.bytes[G_STATE] = 0x04;
+        a->own.guard.state = 0x04;
         ActorPlaceAtSpot(a, 0x20);
         AnimStart(a, 0);
         return guard_stop(a);
@@ -102,7 +102,7 @@ static int restart(Actor *a)
  * $90), its picture redrawn, facing right, its probe and picture lists, put
  * where the player is (16 lower); the count it keeps in cartridge RAM by
  * its kind stepped up (none on a retail cartridge: the read is open bus,
- * $70, so the count is $71); G_SHOWN cleared; then GuardRestart.
+ * $70, so the count is $71); own.guard.shown cleared; then GuardRestart.
  */
 int Kind08Start(Actor *a)
 {
@@ -121,6 +121,6 @@ int Kind08Start(Actor *a)
     a->x = with_pixels(a->x, pixels(g.actors[0].x));
     a->y = with_pixels(a->y, (uint16_t)(pixels(g.actors[0].y) + 0x10));
     g.guard_count = 0x71;
-    a->own.bytes[G_SHOWN] = 0;
+    a->own.guard.shown = 0;
     return restart(a);
 }

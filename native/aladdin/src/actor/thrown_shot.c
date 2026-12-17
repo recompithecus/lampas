@@ -10,7 +10,6 @@
 #include "data/actor_a_tables.h"
 #include "map/map.h"
 
-#define SHOT_LAUNCH OWN_40          /* frames before bit 7 of its $08 (not yet hitting) is cleared */
 #define TURNED_BACK_PRESET 0x75
 
 /* The shot is gone: below the level's floor (levels 8 and $10: its y's
@@ -54,10 +53,10 @@ static int shot_fly(Actor *a)
         a->x &= ~0xFFu;
         a->y &= ~0xFFu;
         a->probes = shot_probes();
-        a->own.bytes[OWN_11] = 0;
+        a->own.head.health = 0;
         a->probe_at = 0;
         a->anim_flags |= 0x80;
-        a->own.bytes[SHOT_LAUNCH] = 0x02;
+        a->own.shot.launch = 0x02;
         a->resume = SHOT_AT_FLY;
         return 1;
     }
@@ -65,8 +64,8 @@ static int shot_fly(Actor *a)
         return ActorEnd(a);
     AnimStep(a);
     ActorMove(a);
-    if (a->own.bytes[SHOT_LAUNCH]) {
-        if (--a->own.bytes[SHOT_LAUNCH])
+    if (a->own.shot.launch) {
+        if (--a->own.shot.launch)
             return 1;
         a->anim_flags &= 0x7F;
     }

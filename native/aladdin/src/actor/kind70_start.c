@@ -9,12 +9,7 @@
 #include "actor/actor_own.h"
 
 /* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t carrying;           /* +$40: frames of the first flight; then nonzero while it carries the escort */
-} K70Own;
-
-static inline K70Own *k70(Actor *a) { return (K70Own *)a->own.bytes; }
+static inline Kind70Own *k70(Actor *a) { return &a->own.k70; }
 
 enum {
     HIT_WAIT = ACTOR_RESUME_OWN,    /* the hit one: until it can be hit */
@@ -53,7 +48,7 @@ static bool escort_in_reach(const Actor *a, const Actor *escort)
  */
 int Kind70Start(Actor *a)
 {
-    K70Own *k = k70(a);
+    Kind70Own *k = k70(a);
     Actor *escort = &g.actors[1];
 
     switch (a->resume) {

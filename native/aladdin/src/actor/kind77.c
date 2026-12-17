@@ -6,25 +6,10 @@
 #include "actor/actor_own.h"
 
 /* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t on;                 /* +$40: nonzero while Aladdin stands on it this frame */
-    uint8_t speed_cap[2];       /* +$41-$42: it speeds up while its speed's low word is below this */
-    uint8_t end_x[2];           /* +$43-$44: it moves while its x pixels are below this */
-} K77Own;
-
-static inline K77Own *k77(Actor *a) { return (K77Own *)a->own.bytes; }
-
-static uint16_t word_of(const uint8_t w[2]) { return (uint16_t)(w[0] | w[1] << 8); }
-
-static void word_set(uint8_t w[2], uint16_t v)
-{
-    w[0] = (uint8_t)v;
-    w[1] = (uint8_t)(v >> 8);
-}
+static inline Kind77Own *k77(Actor *a) { return &a->own.k77; }
 
 #define K77_BOX 0x28            /* its box in ActorSolidForPlayer's boxes */
-#define OWN_13_START 0x04       /* its +$13 at its start */
+#define HELD_AT_START 0x04      /* its +$13 (ActorHoldPlayer's offset) at its start */
 
 enum { WAIT_ON = ACTOR_RESUME_OWN, RIDE };
 
@@ -34,16 +19,16 @@ static int Kind77Ride(Actor *a);
    and the speed table's entry it starts at. */
 static int k77_start(Actor *a, uint16_t cap, uint16_t end_x, uint8_t accel, uint8_t entry)
 {
-    K77Own *k = k77(a);
+    Kind77Own *k = k77(a);
 
-    word_set(k->speed_cap, cap);
-    word_set(k->end_x, end_x);
+    k->speed_cap = cap;
+    k->end_x = end_x;
     a->accel_x = accel;
     ActorSpeedXSet(a, entry);
     a->anim_flags |= 0x02;
     a->flags |= 0x90;
     AnimStart(a, 0);
-    a->own.bytes[OWN_13] = OWN_13_START;
+    a->own.hold.held_at = HELD_AT_START;
     a->resume = WAIT_ON;
     return 1;
 }
@@ -51,7 +36,7 @@ static int k77_start(Actor *a, uint16_t cap, uint16_t end_x, uint8_t accel, uint
 /* One frame of the ride, after its test of whether he is on it. */
 static int ride(Actor *a, bool on)
 {
-    K77Own *k = k77(a);
+    Kind77Own *k = k77(a);
     Actor *player = &g.actors[0];
     uint16_t was_x = 0, was_y = 0;
 
@@ -60,8 +45,8 @@ static int ride(Actor *a, bool on)
         was_x = pixels(a->x);
         was_y = pixels(a->y);
     }
-    if (pixels(a->x) < word_of(k->end_x)) {     /* to the right, faster up to its cap, until its end */
-        if ((uint16_t)a->speed_x < word_of(k->speed_cap))
+    if (pixels(a->x) < k->end_x) {     /* to the right, faster up to its cap, until its end */
+        if ((uint16_t)a->speed_x < k->speed_cap)
             ActorAccelerateX(a);
         ActorMoveRight(a);
     }

@@ -1,49 +1,61 @@
 /*
  * colour_bands.c: the colour band task: the fixed colour set line by line
- * (per-line channel 7), its lower bands pulsing dimmer and back.
+ * (the per-line effect LINES_COLOUR_BANDS, in place 7), its lower bands
+ * pulsing dimmer and back.
  */
 #include "data/video_tables.h"
 #include "system/state.h"
 #include "system/task.h"
+#include "video/video_internal.h"
 #include "video/video_tasks.h"
 
-#define BAND_CHANNEL 7
-#define BAND_TABLES 0x0100u         /* the two buffers, from $7E:F500 (g.line_data's $100) */
-#define DIMMED_FROM 0x22            /* the 18th pair on is dimmed */
+#define DIMMED_FROM 17              /* the 18th band on is dimmed (in the cartridge's list that is its end: no line is) */
 
 /*
  * @routine 81:A08A ColourBandsWrite
- * WHAT IT DOES: Writes the colour bands into the task's spare buffer, the
- * bands from the 18th on dimmed by its step (not below 0), points the
- * channel at it, and flips the buffer.
- * HOW: The table (a line count and a value a pair, direct) is written into
- * the line data as the original's, and the channel pointed at it.
+ * WHAT IT DOES: Makes the colour bands' lines, the bands from the 18th on
+ * dimmed by the task's step (not below 0).
+ * HOW: The bands from the cartridge's list (data/video_tables.c), each its
+ * lines and the colour channels it sets to its level, down the screen until
+ * a band of no lines; the lines past the last keep its colour. A channel no
+ * band above has set is the frame's (-1). (The original wrote the list to
+ * the spare of two buffers and pointed channel 7 at it.)
  */
 static void colour_bands_write(Task *t)
 {
-    LineChannel *c = &g.line_channel[BAND_CHANNEL];
-    unsigned at = BAND_TABLES + colour_band_buffer(t->own.bands.buffer);
-    unsigned n = colour_band_count();
+    LinesColour *c = &g.colour_bands;
+    unsigned n = colour_band_count(), line = 0;
+    int8_t red = -1, green = -1, blue = -1;
 
-    c->target = LINE_FIXED;
-    c->direct = 1;
-    c->table_at = (uint16_t)at;
-    c->cart.at = 0;
-    g.line_table_at[BAND_CHANNEL - 4] = (uint16_t)at;
-    for (unsigned i = 0; i < n; i++) {
-        uint8_t lines = colour_band_byte(2 * i), value = colour_band_byte(2 * i + 1);
+    for (unsigned i = 0; i < n && line < PICTURE_LINES; i++) {
+        ColourBand b = colour_band(i);
+        uint8_t value = (uint8_t)(b.level | b.sets << 5);
 
-        if (2 * i >= DIMMED_FROM) {
+        if (!b.lines)
+            break;
+        if (i >= DIMMED_FROM) {
             value = (uint8_t)(value - t->own.bands.step);
             if (value & 0x80)
                 value = 0;
         }
-        if (at + 2 * i + 1 < LINE_DATA_SIZE) {
-            g.line_data[at + 2 * i] = lines;
-            g.line_data[at + 2 * i + 1] = value;
+        if (value & 0x20)
+            red = (int8_t)(value & 0x1F);
+        if (value & 0x40)
+            green = (int8_t)(value & 0x1F);
+        if (value & 0x80)
+            blue = (int8_t)(value & 0x1F);
+        for (unsigned k = 0; k < b.lines && line < PICTURE_LINES; k++, line++) {
+            c->red[line] = red;
+            c->green[line] = green;
+            c->blue[line] = blue;
         }
     }
-    t->own.bands.buffer ^= 1;
+    for (; line < PICTURE_LINES; line++) {
+        c->red[line] = red;
+        c->green[line] = green;
+        c->blue[line] = blue;
+    }
+    line_effect_made(LINES_COLOUR_BANDS, n && colour_band(0).lines);     /* no first band: no lines */
 }
 
 /*
@@ -53,7 +65,7 @@ static void colour_bands_write(Task *t)
  * frames to 16, held $1F frames, brightened back the same way, held again.
  * HOW: The fixed colour's red 12; colour maths adding to BG2 (the original's
  * 2 and 0); the colour window's window 2 on (its $80); the bands
- * written and channel 7 on, then a frame's wait.
+ * written and shown (place 7), then a frame's wait.
  */
 TaskRun ColourBandTask(Task *t)
 {
@@ -62,7 +74,6 @@ TaskRun ColourBandTask(Task *t)
     switch (*at) {
     case 0:
         t->own.bands.step = 0;
-        t->own.bands.buffer = 0;
         g.fixed_red = 0x0C;
         g.blend_subtract = 0;
         g.blend_half = 0;
@@ -73,8 +84,9 @@ TaskRun ColourBandTask(Task *t)
         g.blend_direct_colour = 0;
         g.window_use[4] = 0x0;
         g.window_use[5] = 0x8;
+        line_effect_set(LINES_PLACE_COLOUR_BANDS, LINES_COLOUR_BANDS);
         colour_bands_write(t);
-        g.line_effects_on |= 1u << BAND_CHANNEL;
+        line_effect_show(LINES_PLACE_COLOUR_BANDS);
         *at = 1;
         return task_wait(t, 1);
     case 1:                             /* dimming */

@@ -9,7 +9,7 @@
 
 /* kind $42 (kind42.c): the pot. Its start is also where kind $20's
    carrier guard goes on once its record has become the pot's (n5-kinds-d's
-   Kind20Carrier); the pot's +$40 (OWN_40) holds the guard's record as its
+   Kind20Carrier); the pot's +$40 (own.k42.carrier_link) holds the guard's record as its
    index in g.actors. */
 int Kind42Start(Actor *a);      /* 83:C5DE; second 83:C738 Kind42Break in it */
 

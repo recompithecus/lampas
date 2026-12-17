@@ -23,7 +23,7 @@ one() {   # name
   [ -z "$last" ] && last=$(awk '$1 ~ /^[0-9]+$/ { m = $1 } END { print m + 600 }' "$here/old-flow/$n.txt")
   for side in base new; do
     if [ $side = base ]; then bin=$base; file=$here/old-flow/$n.txt; else bin=$new; file=$here/$n.txt; fi
-    res=$(dirname "$bin")/../Resources; [ -f "$res/cart.dat" ] || res=$(dirname "$bin")
+    res=$(dirname "$bin")/../Resources; [ -f "$res/game.dat" ] || res=$(dirname "$bin")
     (cd "$(dirname "$bin")" && env PORT_SAVEDIR=$out/save.$n.$side PORT_RESDIR=$res ALADDIN_DEV_CHEAT=1 ${at:+ALADDIN_DEV_AT=$at} ${own:+ALADDIN_DEV_OWN=$own} \
       ALADDIN_DEV_TRACE=1 ALADDIN_DEV_ACTORS=2 ALADDIN_DEV_VIDEO=1 perl -e 'alarm 900; exec @ARGV' "$bin" --headless --updates "$last" --input "$file" \
       > "$out/$n.$side.out" 2> "$out/$n.$side.err"); echo $? > "$out/$n.$side.exit"

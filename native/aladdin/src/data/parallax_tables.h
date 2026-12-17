@@ -12,6 +12,5 @@
    each set's lines in the level where a band starts, closed by $7FFF */
 uint16_t band_set_count2(uint16_t set);
 uint16_t band_edge_word(uint16_t at);           /* the word at $80:C606 + at */
-uint16_t band_table_place(uint16_t buffer);     /* the two band tables ($80:C628 + buffer): $F400 or $F480 */
 
 #endif

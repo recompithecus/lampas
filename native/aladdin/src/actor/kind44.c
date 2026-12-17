@@ -5,7 +5,6 @@
 #include "actor/actor_own.h"
 #include "actor/kinds_d.h"
 
-#define FRAMES OWN_40           /* frames left */
 
 /*
  * @routine 83:B45B Kind44Start
@@ -20,12 +19,12 @@ int Kind44Start(Actor *a)
         a->flags |= 0x90;
         a->look = 0x0600;
         a->facing = a->flip = 0;
-        a->own.bytes[FRAMES] = 0x20;
+        a->own.k44.frames = 0x20;
         AnimStart(a, 4);
         a->resume = ACTOR_RESUME_OWN;
         return 1;
     default:
-        return --a->own.bytes[FRAMES] ? 1 : ActorEndPlaced(a);
+        return --a->own.k44.frames ? 1 : ActorEndPlaced(a);
     }
 }
 

@@ -8,13 +8,7 @@
 #include "player/player.h"
 
 /* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t rest;               /* +$40: frames before it can be landed on again */
-    uint8_t pressed;            /* +$41: frames it shows pressed; at 1 it rises again */
-} PadOwn;
-
-static inline PadOwn *pad(Actor *a) { return (PadOwn *)a->own.bytes; }
+static inline Kind8AOwn *pad(Actor *a) { return &a->own.k8a; }
 
 enum { FRAME = ACTOR_RESUME_OWN, STAND };
 
@@ -45,7 +39,7 @@ enum { FRAME = ACTOR_RESUME_OWN, STAND };
  */
 int LandingPad(Actor *a)
 {
-    PadOwn *k = pad(a);
+    Kind8AOwn *k = pad(a);
 
     switch (a->resume) {
     case ACTOR_START:

@@ -17,6 +17,7 @@ typedef struct LayerSetupEntry {
     uint8_t screen_flip_high;
     uint8_t column_length;      /* tiles */
     uint8_t row_length;
+    uint8_t pad;
 } LayerSetupEntry;
 LayerSetupEntry layer_setup_entry(unsigned layer);     /* layer 0 the play field, 1 the backdrop */
 

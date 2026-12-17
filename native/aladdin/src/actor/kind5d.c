@@ -16,16 +16,8 @@
 #include "data/kinds_d_tables.h"
 #include "player/player.h"
 
-/* its own bytes */
-#define STATE OWN_13            /* its wait routine's step: 2 starts its end at once */
-#define LANDED OWN_40           /* counted up when Aladdin first lands on it (its maker waits for it) */
-#define COUNT OWN_41            /* frames to its next sparkle as it rises; its wait's frames */
-#define HEIGHT_AT OWN_42        /* its height's offset in its heights */
-#define CLEARED_47 OWN_47       /* cleared as it rises (read by nothing found) */
-#define ON OWN_48               /* nonzero when Aladdin landed on it this frame */
-#define WAS_ON OWN_49           /* ON as the frame before (its wait keeps it) */
-#define GO OWN_4A               /* nonzero once he has landed: its wait starts its end */
-#define PARENT_GONE OWN_4E      /* its maker's (kind $5C's): nonzero once it has gone */
+/* its own bytes: own.k5d (kind_own.h) */
+static inline Kind5DOwn *own(Actor *a) { return &a->own.k5d; }
 
 enum {
     RISE = ACTOR_RESUME_OWN,    /* each frame of its rise */
@@ -45,7 +37,7 @@ enum {
  */
 uint8_t Kind5DParentGone(const Actor *a)
 {
-    return a->next->own.bytes[PARENT_GONE];
+    return a->next->own.k5c.gone;
 }
 
 /*
@@ -55,22 +47,22 @@ uint8_t Kind5DParentGone(const Actor *a)
  */
 static void parent_check(Actor *a)
 {
-    if (Kind5DParentGone(a) && a->own.bytes[STATE] < 2)
-        a->own.bytes[STATE] = 2;
+    if (Kind5DParentGone(a) && own(a)->state < 2)
+        own(a)->state = 2;
 }
 
 /*
  * @routine 83:E312 Kind5DLandTest
  * WHAT IT DOES: Whether Aladdin lands on it this frame (PlayerLandOnActor,
- * box $50): then sound $29 and ON 1; else ON 0.
+ * box $50): then sound $29 and its on 1; else on 0.
  */
 static bool land_test(Actor *a)
 {
-    a->own.bytes[ON] = 0;
+    own(a)->on = 0;
     if (!PlayerLandOnActor(a, 0x50))
         return false;
     SoundQueueAdd(0x29);
-    a->own.bytes[ON]++;
+    own(a)->on++;
     return true;
 }
 
@@ -109,7 +101,7 @@ static bool changed(Actor *a)
 {
     parent_check(a);
     (void)land_test(a);
-    return a->own.bytes[ON] != a->own.bytes[WAS_ON];
+    return own(a)->on != own(a)->was_on;
 }
 
 /*
@@ -117,19 +109,19 @@ static bool changed(Actor *a)
  * WHAT IT DOES: The start of the cloud's rise, which kinds $5D, $8B and $8C
  * share (Kind5DRiseFrame goes on with it): sound $28; its height's offset
  * (by Aladdin's lives, Kind5CPathByLives, and twice its $07); its $21, $07,
- * K5D_LANDED, K5D_COUNT and K5D_47 cleared; speed entry $45. (The original
+ * its landed, count and rise_cleared cleared; speed entry $45. (The original
  * keeps its caller's return address in +$43-$45: read by nothing, not kept
  * here; the actor check does not compare them.)
  */
 void Kind5DRiseBegin(Actor *a)
 {
     SoundQueueAdd(0x28);
-    a->own.bytes[HEIGHT_AT] = (uint8_t)(k5d_heights_at(Kind5CPathByLives()) + (a->spawn_byte << 1));
+    own(a)->height_at = (uint8_t)(k5d_heights_at(Kind5CPathByLives()) + (a->spawn_byte << 1));
     a->spawn_at = 0;
     a->spawn_byte = 0;
-    a->own.bytes[LANDED] = 0;
-    a->own.bytes[COUNT] = 0;
-    a->own.bytes[CLEARED_47] = 0;
+    own(a)->landed = 0;
+    own(a)->count = 0;
+    own(a)->rise_cleared = 0;
     ActorSpeedYSet(a, 0x45);
 }
 
@@ -140,10 +132,10 @@ void Kind5DRiseBegin(Actor *a)
 bool Kind5DRiseFrame(Actor *a)
 {
     ActorMoveY(a);
-    if (pixels(a->y) < k5d_height(a->own.bytes[HEIGHT_AT])) {
-        if (--a->own.bytes[COUNT] & 0x80) {
+    if (pixels(a->y) < k5d_height(own(a)->height_at)) {
+        if (--own(a)->count & 0x80) {
             (void)ActorCreateChild8(a, 0x5F);
-            a->own.bytes[COUNT] = 0x03;
+            own(a)->count = 0x03;
             a->spawn_byte ^= 0x01;
         }
         return false;
@@ -176,18 +168,18 @@ int Kind5DStart(Actor *a)
             return 1;
         a->anim_flags = 0x01;
         a->flags = 0x90;
-        a->own.bytes[ON] = 0;
-        a->own.bytes[WAS_ON] = 0;
-        a->own.bytes[GO] = 0;
-        a->own.bytes[STATE] = 0;
+        own(a)->on = 0;
+        own(a)->was_on = 0;
+        own(a)->go = 0;
+        own(a)->state = 0;
         AnimStart(a, 0);
         a->resume = WAIT_FIRST;
         return 1;
     case WAIT_FIRST:
         if (!changed(a))
             return 1;
-        a->own.bytes[LANDED]++;
-        a->own.bytes[GO] = 1;
+        own(a)->landed++;
+        own(a)->go = 1;
         return sink(a, SINK_FIRST);
     case WAIT_SECOND:
         if (!changed(a))
@@ -213,32 +205,32 @@ int Kind5DStart(Actor *a)
 
 /*
  * @routine 83:E352 Kind5DWait
- * WHAT IT DOES: Kind $5D's wait routine, a timed sequence: WAS_ON = ON and
- * its animation each frame; once GO is set, $B0 frames; its +$08 bit 4
+ * WHAT IT DOES: Kind $5D's wait routine, a timed sequence: was_on = on and
+ * its animation each frame; once go is set, $B0 frames; its +$08 bit 4
  * set, $1F frames, then animation 1 and its code to go on at Kind5DIdle;
  * $38 frames, then it ends for good.
  */
 int Kind5DWait(Actor *a)
 {
-    uint8_t *count = &a->own.bytes[COUNT];
+    uint8_t *count = &own(a)->count;
 
-    a->own.bytes[WAS_ON] = a->own.bytes[ON];
+    own(a)->was_on = own(a)->on;
     AnimStep(a);
-    switch (a->own.bytes[STATE]) {
+    switch (own(a)->state) {
     case 0:
-        if (a->own.bytes[GO]) {
+        if (own(a)->go) {
             *count = 0xB0;
-            a->own.bytes[STATE]++;
+            own(a)->state++;
         }
         return ACTOR_GOES_ON;
     case 1:
         if (!--*count)
-            a->own.bytes[STATE]++;
+            own(a)->state++;
         return ACTOR_GOES_ON;
     case 2:
         a->anim_flags |= 0x10;
         *count = 0x1F;
-        a->own.bytes[STATE]++;
+        own(a)->state++;
         return ACTOR_GOES_ON;
     case 3:
         if (--*count)
@@ -246,7 +238,7 @@ int Kind5DWait(Actor *a)
         AnimStart(a, 1);
         *count = 0x38;
         a->resume = IDLE;
-        a->own.bytes[STATE]++;
+        own(a)->state++;
         return ACTOR_GOES_ON;
     default:                            /* 4 (none past it is set) */
         if (--*count)

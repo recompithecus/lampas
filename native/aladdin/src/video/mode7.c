@@ -37,11 +37,6 @@ static void sine_table_build(void)
         sine[48 + j] = n;
         cosine[32 + j] = n;
     }
-    /* where the original keeps them, its bank $7F's $4F00 on (g.unpacked) */
-    for (int i = 0; i < 129; i++) {
-        g.unpacked[0x4F00 + 2 * i] = (uint8_t)table[i];
-        g.unpacked[0x4F00 + 2 * i + 1] = (uint8_t)((uint16_t)table[i] >> 8);
-    }
 }
 
 int16_t video_sine(unsigned step)
@@ -66,17 +61,21 @@ int16_t video_cosine(unsigned step)
  * (Mode7GraphicsConvert 81:B059, Mode7TilesConvert 81:B07E,
  * Mode7TileRowsConvert 81:B097, VramWordsToBuffer 81:B035,
  * Mode7MapToBuffer 81:B012, Mode7MapClear 81:AFC0, Mode7MapFromBuffer
- * 81:AFDF, folded in); the caller passes them (Jeff, 2026-11-19).
+ * 81:AFDF); the converter makes the pixels and cells from the same tables
+ * once, for each screen that puts one up (data.h's Mode7Screen), and the
+ * game sends them as they are (Jeff, 2026-11-19).
  */
-void video_mode7_screen_setup(uint8_t row_flag, const uint8_t *planar_tiles, const uint8_t *map_words)
+void video_mode7_screen_setup(Mode7Screen screen)
 {
+    Mode7Picture picture = mode7_picture(screen);
+
     sine_table_build();
-    video_mode7_build(row_flag, planar_tiles, map_words);
+    video_mode7_build(picture.pixels, picture.cells);
     g.mode7_how = 2;
     g.mode = 7;
     g.m7_centre_x = 0x0080;
     g.m7_centre_y = 0x0040;
     for (int i = 0; i < 4; i++)
         g.m7_matrix[i] = 0;
-    g.nmi_on = 1;
+    g.frame_work_on = 1;
 }

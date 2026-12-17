@@ -16,6 +16,7 @@
 #include "audio/music.h"
 #include "video/between.h"
 #include "video/level_maps.h"
+#include "system/state.h"
 
 #define KEEP_MAX 64
 
@@ -251,14 +252,25 @@ void runahead_begin(void)
 }
 
 /* ALADDIN_DEV_STATE_HASH=1: a line a real update, the hash of the real world (g, the kept video parts and the statics)
-   after its step; the same run with and without ahead steps must give the same lines */
+   after its step; the same run with and without ahead steps must give the same lines. 2: each part's hash too. 3: the
+   hash without the sound (the driver's state and the game's queued sound requests), to hold one build against another
+   whose sound keeps its state otherwise */
+static int hash_mode(void)
+{
+    static int mode = -1;
+
+    if (mode < 0)
+        mode = getenv("ALADDIN_DEV_STATE_HASH") ? atoi(getenv("ALADDIN_DEV_STATE_HASH")) : 0;
+    return mode;
+}
+
 static void dev_hash(void)
 {
     static int parts = -1;
     uint64_t h = 0xcbf29ce484222325ull;
 
     if (parts < 0)
-        parts = atoi(getenv("ALADDIN_DEV_STATE_HASH")) == 2;
+        parts = hash_mode() == 2;
     {   /* ALADDIN_DEV_KEPT_DUMP=U:FILE: at update U the kept video parts' used bytes, one after the other, to FILE (to find what differs) */
         const char *v = getenv("ALADDIN_DEV_KEPT_DUMP");
 
@@ -294,7 +306,7 @@ static void dev_hash(void)
         h = (h ^ one) * 0x100000001b3ull;
     }
     {
-        uint64_t lm = level_maps_hash(0xcbf29ce484222325ull), mu = headless_run ? music_state_hash(0xcbf29ce484222325ull) : 0;
+        uint64_t lm = level_maps_hash(0xcbf29ce484222325ull), mu = headless_run && hash_mode() != 3 ? music_state_hash(0xcbf29ce484222325ull) : 0;
 
         if (parts)
             fprintf(stderr, " maps=%016" PRIx64 " sound=%016" PRIx64, lm, mu);
@@ -323,9 +335,23 @@ static void runahead_ahead_steps(const nshvc_input *input, void (*step)(const ns
         hash_on = getenv("ALADDIN_DEV_STATE_HASH") != NULL;
     if (!ahead_steps && !hash_on)
         return;
+    if (hash_on && hash_mode() == 3) {
+        /* g as between_save keeps it, with the sound requests left out */
+        uint8_t read = g.sound_request_read, write = g.sound_request_write;
+        SoundRequest requests[SOUND_REQUESTS];
+
+        memcpy(requests, g.sound_requests, sizeof requests);
+        g.sound_request_read = g.sound_request_write = 0;
+        memset(g.sound_requests, 0, sizeof g.sound_requests);
+        between_save();
+        dev_hash();
+        g.sound_request_read = read;
+        g.sound_request_write = write;
+        memcpy(g.sound_requests, requests, sizeof requests);
+    }
     between_save();
     save_statics();
-    if (hash_on)
+    if (hash_on && hash_mode() != 3)
         dev_hash();
     if (!ahead_steps)
         return;

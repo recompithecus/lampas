@@ -8,24 +8,15 @@
 #include "data/kinds_b_tables.h"
 
 /* its sender: its record's index in g.actors, in its +$4C-$4D (the
-   original's word there is the sender's record address) */
+   original's word there is the sender's record address); the sender's
+   bytes its throws reach are own.k63 (kind_own.h): its throws out
+   (+$42, and +$43 above it as a word) and +$47, set once it is hit */
 static Actor *sender_of(const Actor *a)
 {
-    return &g.actors[a->own.bytes[OWN_4C] | a->own.bytes[OWN_4D] << 8];
+    return &g.actors[a->own.ka2.sender];
 }
 
-/* in the sender's own bytes: +$42-$43 its shots out, +$47 set once it is hit */
-#define SENDER_OUT_LOW OWN_42
-#define SENDER_OUT_HIGH OWN_43
-#define SENDER_HIT OWN_47
-
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t time;               /* +$40: frames left of its way out */
-} KA2Own;
-
-static inline KA2Own *ka2(Actor *a) { return (KA2Own *)a->own.bytes; }
+static inline KindA2Own *ka2(Actor *a) { return &a->own.ka2; }
 
 #define HEADING_SET 0x22        /* the direction set its heading's vectors are in */
 
@@ -80,7 +71,7 @@ static bool at_sender(const Actor *a, const Actor *s)
  */
 int KindA2Sent(Actor *a)
 {
-    KA2Own *k = ka2(a);
+    KindA2Own *k = ka2(a);
     Actor *s;
 
     switch (a->resume) {
@@ -106,26 +97,21 @@ int KindA2Sent(Actor *a)
     case BACK:
         fly_heading(a);
         s = sender_of(a);
-        if (s->own.bytes[SENDER_HIT]) {
+        if (s->own.k63.gone) {
             AnimStart(a, 0x1B);
             a->flags &= (uint8_t)~0x80;
             return fall_away(a);
         }
         if (!at_sender(a, s))
             return 1;
-        {
-            uint16_t out = (uint16_t)((s->own.bytes[SENDER_OUT_LOW] | s->own.bytes[SENDER_OUT_HIGH] << 8) - 1);
-
-            s->own.bytes[SENDER_OUT_LOW] = (uint8_t)out;
-            s->own.bytes[SENDER_OUT_HIGH] = (uint8_t)(out >> 8);
-        }
+        s->own.k63.out_and_hit--;         /* a word, as the original's DEC */
         return ActorEndPlaced(a);
 
     case ACTOR_START_SECOND:            /* KindA2Hit */
         SoundQueueAdd(0x12);
         AnimStart(a, 0x1B);
         s = sender_of(a);
-        s->own.bytes[SENDER_OUT_LOW]--;
+        s->own.k63.out--;                 /* a byte here */
         return fall_away(a);
     case FALL:
         AnimStep(a);

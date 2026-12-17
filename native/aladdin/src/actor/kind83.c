@@ -14,18 +14,7 @@
 #define KIND_5E 0x5E
 
 /* its own bytes */
-typedef struct {
-    uint8_t before[OWN_42];
-    uint8_t no_child;           /* +$42: nonzero (the late variant): no child at the end */
-    uint8_t unused43[OWN_45 - OWN_43];
-    uint8_t top_speed;          /* +$45: the most its vertical speed's fraction may reach */
-    uint8_t unused46[OWN_4A - OWN_46];
-    uint8_t line;               /* +$4A: the y (low byte) it goes on until: $C8, or $FF for the late variant */
-} Kind83Own;
-
-_Static_assert(sizeof(Kind83Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind83Own *own(Actor *a) { return (Kind83Own *)a->own.bytes; }
+static Kind83Own *own(Actor *a) { return &a->own.k83; }
 
 /* the original's placement reached this far right of the camera, in 32-pixel columns (placement.c's CONSOLE_FAR_BAND) */
 #define ORIGINAL_FAR_BAND 0x0120

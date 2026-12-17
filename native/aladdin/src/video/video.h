@@ -6,40 +6,29 @@
  * The loop calls three things:
  *   video_init     from init: the engine objects made.
  *   video_vblank   from update, last, on each frame whose NMI is on: what the
- *                  original's NMI uploaded at the start of the next frame (the
- *                  VRAM queue, the lists, tile blocks, words, the text buffer
- *                  and its parts, the upload by number, the palette, the
- *                  sprites), written to the objects. Nothing runs between the
- *                  end of one update and the next one's tasks, so this is the
- *                  original's order, and the draw after it shows what the
- *                  original showed in the frame that NMI began.
+ *                  game asked to go to the picture at the frame's end (the
+ *                  frame's sprites and layer edges once the frame is built,
+ *                  the value sequences' tiles, the text map and its parts,
+ *                  the palette), written to the objects. Nothing runs between
+ *                  the end of one update and the next one's tasks, so the
+ *                  draw after it shows what the original showed in the frame
+ *                  its NMI began.
  *   video_draw     from draw: the whole picture, from the fields of g the
  *                  original's NMI and IRQ copied to the PPU.
  *
- * Writes by video address. The original names its destinations by VRAM word
- * address in its queue records and tables; vram_write is the one place that
- * turns an address into the objects that show it. Every write goes to every
- * object that shows that address on any screen, so a screen that changes
- * its layer bases after writing (the title, the Genie screen) shows what was
- * written before:
- *   $0000-$3FFF  BG tiles from base 0, 4bpp, 1,024 tiles; on a Mode 7
- *                picture, also its map (low bytes) and pixels (high bytes)
- *   $0000-$0FFF  also BG tiles from base $5000, tiles 768-1,023 (the wrap)
- *   $4000-$47FF  BG2's map, 64 x 32
- *   $4800-$4FFF  BG1's map, 64 x 32
- *   $5000-$7FFF  BG tiles from base $5000, 4bpp, tiles 0-767; the sprites'
- *                tiles are 256 on (the sprites' base $6000)
- *   $5000-$6FFF  BG3's tiles, 2bpp, 1,024
- *   $5C00-$5FFF  BG3's map, 32 x 32 (also BG1's on the title)
- * Writes of the low bytes alone are Mode 7's map, of the high bytes alone its
- * pixels. The address has 15 bits, as the original's: past $7FFF a write
- * goes on at 0. Nothing is kept behind these writes: what the original read back
- * from video memory, its callers now pass (Mode7ScreenSetup; Jeff,
- * 2026-11-19).
- *
- * Screens outside video/ name what they write (VramCopy entries, a VideoMap);
- * the numeric address is for records that come from the cartridge's tables
- * and the queues.
+ * The art. Each write names the tile set or map it writes (video_art.h: the
+ * layers' tiles, the high set the sprites draw from, the text layer's 2-bit
+ * tiles, a slot's tiles; a map and its cells), when the game changes it: an
+ * actor's new picture goes to its sprite tiles at once. The cartridge's
+ * upload tables give their places (data/ decodes the original's video
+ * addresses once, there). The console let a word written for one place show
+ * in another where a screen set a layer's tiles or map elsewhere; the one
+ * such second place a picture shows is named where it is written (the title
+ * and the Genie wheel draw a layer at 4 bits from the text layer's tiles:
+ * game/title_task.c, game/genie_screen.c). Every engine write is held to the
+ * update's end (between.h). Nothing is kept behind these writes: what the
+ * original read back from video memory, its callers now pass
+ * (Mode7ScreenSetup; Jeff, 2026-11-19).
  */
 #ifndef ALADDIN_VIDEO_H
 #define ALADDIN_VIDEO_H
@@ -56,20 +45,30 @@ void video_vblank(void);
 void video_update_end(void);           /* at each update's end: Mode 7's changed art, held with the update's writes (between.h) */
 void video_draw(void);
 
-/* ---- writes by video address (the one numeric part) ---- */
+/* ---- writing the art (video.c) ---- */
 
-typedef enum {
-    VRAM_WORDS,         /* whole words */
-    VRAM_LOW_BYTES,     /* the low bytes alone: Mode 7's map */
-    VRAM_HIGH_BYTES     /* the high bytes alone: Mode 7's pixels */
-} VramWrite;
-
-/* count: words for VRAM_WORDS, bytes for the others */
-void vram_write(uint16_t address, const void *data, uint32_t count, VramWrite how);
-/* count words, the address stepping by `step` after each (1, 32 or 128) */
-void vram_write_stepped(uint32_t address, const void *data, uint32_t count, uint16_t step);
-/* one word count times from address on */
-void vram_fill(uint16_t address, uint16_t word, uint32_t count);
+/* `count` tiles of a set from tile `first`, planar in the original's byte order (32 bytes a 4-bit tile, 16 a 2-bit one) */
+void video_tiles_put(VideoTiles set, unsigned first, const uint8_t *planar, unsigned count);
+/* the sprite tiles of a look (slot_gfx.h) from its tile `first`: the high set's 256 + its tile base on, or a slot's own */
+void video_sprite_tiles_put(uint32_t look, int first, const uint8_t *planar, unsigned count);
+/* the cells x.., y.. (w x h) of a map, a word a cell, row by row; or all one word */
+void video_map_put(VideoMap map, unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *words);
+void video_map_fill(VideoMap map, unsigned x, unsigned y, unsigned w, unsigned h, uint16_t word);
+/* the cells x.., y.. (w x h) of the text layer's map, row by row */
+void video_text_put(unsigned x, unsigned y, unsigned w, unsigned h, const TextCell *cells);
+/* the cell a map word of the cartridge's names (tile bits 0-9, palette 10-12, priority 13, the flips 14 and 15) */
+static inline TextCell text_cell(uint16_t word)
+{
+    return (TextCell){ .tile = word & 0x3FF, .palette = word >> 10 & 7, .priority = word >> 13 & 1,
+                       .hflip = word >> 14 & 1, .vflip = (uint8_t)(word >> 15) };
+}
+/* an upload of the text map's bytes from byte `at` (two a cell, the low first) to its places, made from the cells */
+void video_places_put_text(const VideoPlaces *places, unsigned at);
+/* an upload of the cartridge's tables: its bytes to its places; and the bytes it takes */
+void video_places_put(const VideoPlaces *places, const uint8_t *bytes);
+unsigned video_places_bytes(const VideoPlaces *places);
+/* the fixed upload number `number` (1-11) of the table at $80:B630, at once (VideoUploadNumbered, uploads.c) */
+void VideoUploadNumbered(uint8_t number);
 
 /* ---- screen set-up (video/screen_setup.c, vram_copy.c, unpack.c, mode7.c) ---- */
 
@@ -83,16 +82,16 @@ void video_title_view_set(int on);          /* the title is the screen (TitleTas
 void video_level_view_set(int on);          /* a level is the screen (LevelScreenSetup: 1) or no longer (DisplayDefaults: 0): the effects and the text layer take the level's view */
 void VramCopy(int entry);               /* 81:F5DC: entry of the first copy table (the record's X / 7) */
 void VramCopy2(int entry);              /* 81:F60D: entry of the second */
-void UnpackSet(int set);                /* 81:BAF1: packed set to g.unpacked */
+void CopyEntryAsTiles(unsigned table, int entry, VideoTiles set, unsigned first);  /* an entry's bytes as tiles of `set` from `first`,
+                                                                                    not where the table puts them (a second place a
+                                                                                    screen shows) */
+void UnpackSet(int set);                /* 81:BAF1: loads packed set `set` */
 void AnimSetGraphicsUnpack(uint8_t set);    /* 81:BA9E */
 void LevelGraphicsLoad(void);               /* 81:B92D: g.level's graphics */
-/* 81:AF3B Mode7ScreenSetup: Mode 7 from 256 4bpp tiles (8,192 bytes, as the
-   original's video memory held them from 0) and a 32 x 32 map's words (2,048
-   bytes, as it held them from $4000), which the caller names: the record
-   read them back from video memory (Jeff, 2026-11-19). Declared here as
-   Mode7ScreenSetup once the title's call passes them; until then it is
-   video_mode7_screen_setup. */
-void video_mode7_screen_setup(uint8_t row_flag, const uint8_t *planar_tiles, const uint8_t *map_words);
+/* 81:AF3B Mode7ScreenSetup: Mode 7 from the picture the caller names (data.h's Mode7Screen): the original reads its
+   256 tiles and 32 x 32 map back from video memory and converts them; game.dat holds the result (Jeff, 2026-11-19).
+   Declared here as Mode7ScreenSetup once the title's call passes them; until then it is video_mode7_screen_setup. */
+void video_mode7_screen_setup(Mode7Screen screen);
 void Mode7ScreenSetup(uint8_t row_flag);    /* the title's call until then: system/'s placeholder */
 
 /* ---- palettes (video/palette.c, palette_cycles.c) ---- */
@@ -106,11 +105,9 @@ void PaletteCyclesStep(void);               /* 81:EC98: once a frame */
 
 void Mode7Rotate(uint8_t angle);            /* 81:B1CD: 256 to a turn */
 
-/* ---- the tile-block queue (video/tile_blocks.c): 16 x 16 blocks of map words ---- */
+/* ---- 16 x 16 blocks of map words (video/tile_blocks.c) ---- */
 
-void TileBlockQueueRun(uint16_t to, uint16_t t);    /* 81:A23C */
-void TileBlockQueueOne(uint16_t to, uint16_t t);    /* 81:A260 */
-void TileBlockQueue(uint16_t to, uint16_t t);       /* 81:A287 */
+void TileBlockQueue(VideoMap map, unsigned x, unsigned y, uint16_t t);     /* 81:A287: four, two by two, at cell x, y */
 
 /* ---- sprites (video/oam.c) ---- */
 
@@ -121,6 +118,7 @@ const uint8_t *OamSpriteOwners(void);
 const int16_t (*OamSpriteAnchors(void))[2];
 const int32_t (*OamSpriteAnchorsFx(void))[2];   /* the same in 256ths of a pixel */  /* each sprite's actor's screen place as drawn (the picture's easing) */     /* each sprite's actor record, as far as g.sprite_count (the picture's easing) */      /* the frame's sprites, as far as g.sprite_count */
 const uint8_t *video_layer_tiles(uint32_t *count);   /* the scroll layers' tile set as the game wrote it, 32 bytes a tile, planar (level_fill.c) */
+const uint16_t *video_map_words(VideoMap map, uint32_t *w, uint32_t *h);   /* a map's words as the game wrote them, row by row (the map dump) */
 size_t oam_snapshot_size(void);             /* the frame's sprites kept by the snapshot (oam.c) */
 size_t oam_snapshot_save(uint8_t *out);
 int oam_snapshot_check(const uint8_t *in, size_t len);
@@ -132,7 +130,7 @@ void OamDrawActors(void);                   /* 81:9258 */
 
 /* ---- the text layer (video/tilemap.c, screen_tasks.c) ---- */
 
-void TextLayerFill(uint16_t entry);         /* 81:95B8 */
+void TextLayerFill(TextCell cell);          /* 81:95B8 */
 void TextLayerClear(void);                  /* 81:95C8 */
 void VramFillMap(VideoMap map, uint16_t entry);   /* 81:95F5: the map's first 32 x 32 page (the record's $4000, $4800) */
 void TextLayoutShow(int layout);        /* 81:972D: bit 7 blanks it */
@@ -163,22 +161,23 @@ void LayersFill(void);                      /* 81:C060 */
 int TileSlotClaim(uint8_t kind, Actor *a);  /* 82:ABCE: a free palette slot, tried from 4 down to 1, for `kind` and `a` (its slot, look; the kind's slot and look; the slot's user and kind); 0 claimed, -1 none */
 void TileSlotFill(uint8_t kind);            /* 82:AB77: the kind's palette (32 bytes at its kind_palette * 32 in the actors' palettes) into its slot's place in g.palette; palette_upload up */
 
-/* ---- the per-line tables (video/window_effects.c) ---- */
-void HdmaTableFill(uint16_t at, uint16_t word, unsigned words);   /* 82:870D: `words` words of `word` into the per-line tables (g.line_data) from byte `at` (the Genie screen's) */
+/* ---- the per-line effects (video/lines.c, window_effects.c) ---- */
+void CircleRowsFill(unsigned rows, uint8_t left, uint8_t right);    /* 82:870D: the circle's window on its first `rows` rows from `left` to `right` (the Genie screen's) */
+void Level6LinesSetUp(void);                /* level 6's: its main-screen layers' table and its drifting bands, shown */
+void Level11LinesSetUp(void);               /* level $11's three tables, set up (kind $81 shows them) */
+void BackdropBandsShow(void);               /* the backdrop's bands on BG2's x, shown alone (levels 0, 2, 3) */
 
 /* ---- the circle wipe (video/circle_wipe.c) ---- */
-int CircleWipeStep(uint16_t radius, uint16_t x, uint16_t y);   /* 81:B264: the circle of that radius round the level point x, y into the window table (the window effect's table 4 shows it); 1 when drawn */
+int CircleWipeStep(uint16_t radius, uint16_t x, uint16_t y);   /* 81:B264: the circle of that radius round the level point x, y into the circle's window (g.circle_window, which window effect 2 shows); 1 when drawn */
 void ActorCircleWipeStep(Actor *a);         /* 83:EAAF: a's radius (+$45) one more and the circle round it (8 pixels up) drawn */
 
 /* ---- an actor's own pictures (video/actor_pictures.c), for actor/ ---- */
-void ActorPictureSend(Actor *a);            /* 81:949E: with flags bit 6 and its picture changed, its picture queued for video
-                                               memory from its own list (a->own_pictures) */
+void ActorPictureSend(Actor *a);            /* 81:949E: with flags bit 6 and its picture changed, its picture to its sprite tiles
+                                               from its own list (a->own_pictures) */
 void ActorPictureSendFromKind(Actor *a);    /* 81:9527: as ActorPictureSend, the parts' sources offsets in the actor's kind's unpacked graphics (kind $73's) */
-void ActorPictureQueue(Actor *a);           /* 81:94A4: its picture, when it has changed, queued for its tile slot */
+void ActorPictureQueue(Actor *a);           /* 81:94A4: its picture, when it has changed, to its tile slot */
 
 /* ---- for map/ (video/scroll_layer.c, level_blocks.c) and the camera (video/camera.c) ---- */
-uint16_t TilemapWord(uint16_t x, uint16_t y);   /* 81:C177 (TilemapWordLong 81:C173): the VRAM word address of
-                                                   BG1's 64 x 32 map word at pixel x, y */
 void BlockSourceAdd(uint16_t source);           /* 81:C025: g.block_sources[g.block_sources_end++] = source,
                                                    the screen's block list (its number * $80) */
 

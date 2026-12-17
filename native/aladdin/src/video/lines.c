@@ -1,9 +1,10 @@
 /*
- * lines.c: the per-line effects: each channel that is on (g.line_effects_on)
- * has its table, and the line data it points into, turned into one value a
- * line, and those into the engine's per-line fields (nshvc_lines). This is
- * where the original's HDMA reached the PPU: here the game's own values go
- * to the engine's fields.
+ * lines.c: the per-line effects (state.h's LineEffect). Each place that is
+ * shown (g.line_effects_on) holds an effect whose values for each line are
+ * kept by the effect itself, as the engine's per-line fields or the game's
+ * own places and colours; here they go to the engine (nshvc_lines), place
+ * by place in order, so a later place's lines are over an earlier's. Between
+ * updates the windows and the scrolls are eased line by line (between.h).
  */
 #include <stdio.h>
 #include <string.h>
@@ -16,7 +17,7 @@
 #include "video/video_internal.h"
 #include "video/view.h"
 
-#define LINES 224
+#define LINES PICTURE_LINES
 
 /*
  * A window's edges in the picture's columns: the original's 256 columns sit at view.dx (the engine's origin moves
@@ -34,174 +35,226 @@ int32_t video_window_right(int32_t right)
     return right == VIEW_ORIGINAL_W - 1 ? view.w - 1 : right + view.dx;
 }
 
-/* bytes a line each target takes from its data */
-static const uint8_t line_bytes[LINE_TARGETS] = {
-    [LINE_TM] = 1, [LINE_TS] = 1, [LINE_PALETTE] = 4, [LINE_BG1_Y] = 2, [LINE_BG2_X] = 2, [LINE_BG3_Y] = 2,
-    [LINE_WINDOW1] = 2, [LINE_WINDOW2] = 2, [LINE_MODE] = 1, [LINE_M7_A] = 2, [LINE_FIXED] = 1,
-    [LINE_WINDOW_USE_BG34] = 1,
-};
+/* the per-line tables the cartridge holds for the levels (data/video_tables.c), as the engine's fields: made once */
 
-/* the state the tables are read from: g, or the newest update's while a picture eases towards it (between.h) */
-static const GameState *src = &g;
-
-static uint8_t data_at(uint32_t at)
+void lines_layers_make(LinesLayers *l, const uint8_t layers[LINES])
 {
-    return at < LINE_DATA_SIZE ? src->line_data[at] : 0;
-}
-
-#define LINE_DATA_AT 0xF400u        /* where g.line_data starts in the original's bank $7E */
-#define TEXT_BAND_VALUES_AT 0x1C9Eu /* where g.text_band_values starts in the original's work RAM */
-
-/* a table's byte: the cartridge's (a level's own table) or the line data's */
-static uint8_t table_byte(const LineChannel *c, uint32_t at)
-{
-    return c->cart.at ? line_table_byte(c->cart, at) : data_at(at);
-}
-
-/* a byte an indirect entry's pointer names (the original's address) */
-static uint8_t pointed_byte(uint32_t address)
-{
-    if (address >= LINE_DATA_AT)
-        return data_at(address - LINE_DATA_AT);
-    if (address >= TEXT_BAND_VALUES_AT && address < TEXT_BAND_VALUES_AT + sizeof g.text_band_values)
-        return src->text_band_values[address - TEXT_BAND_VALUES_AT];
-    return 0;
-}
-
-/* One channel's value on each line from `top` (the bytes it took, low
-   first, packed in 32 bits), read from its table as the original's HDMA
-   reads it; `set[line]` marks the lines it wrote or held. */
-static void channel_values(const LineChannel *c, uint32_t top, uint32_t value[LINES], uint8_t set[LINES])
-{
-    uint32_t line = top, k = line_bytes[c->target], at = c->cart.at ? 0 : c->table_at, held = 0;
-    int any = 0;
-
-    while (line < LINES) {
-        uint8_t count = table_byte(c, at++);
-        uint32_t lines, from;
-        int repeat;
-
-        if (!count)
-            break;
-        lines = (count & 0x7F) ? (count & 0x7Fu) : 0x80u;
-        repeat = count >> 7;
-        if (c->direct) {
-            from = at;
-            at += repeat ? k * lines : k;
-        } else {
-            from = (uint32_t)(table_byte(c, at) | table_byte(c, at + 1) << 8);
-            at += 2;
-        }
-        for (uint32_t i = 0; i < lines && line < LINES; i++, line++) {
-            if (i == 0 || repeat) {
-                held = 0;
-                for (uint32_t b = 0; b < k; b++)
-                    held |= (uint32_t)(c->direct ? table_byte(c, from + b) : pointed_byte(from + b)) << (8 * b);
-                if (repeat)
-                    from += k;
-                any = 1;
-            }
-            value[line] = held;
-            set[line] = 1;
-        }
-    }
-    /* past the table's end the register keeps its last value */
-    for (; any && line < LINES; line++) {
-        value[line] = held;
-        set[line] = 1;
+    for (int i = 0; i < LINES; i++) {
+        for (int k = 0; k < 4; k++)
+            l->bg[k][i] = layers[i] >> k & 1;
+        l->sprites[i] = layers[i] >> 4 & 1;
     }
 }
 
-/* the lines a channel set, from the first it set, to one engine field */
-static void send(nshvc_line_field field, const int32_t *values, const uint8_t set[LINES])
+void lines_mode_make(LinesMode *m, const uint8_t mode[LINES])
 {
-    uint32_t first = 0;
-
-    while (first < LINES && !set[first])
-        first++;
-    if (first < LINES)
-        nshvc_lines(first, LINES - first, field, values + first);
+    m->modes = 0;
+    m->other_mode = 0xFF;
+    for (int i = 0; i < LINES; i++) {
+        m->mode[i] = mode[i] & 7;
+        m->bg3_priority[i] = mode[i] >> 3 & 1;
+        for (int k = 0; k < 4; k++)
+            m->tile_size[k][i] = mode[i] >> (4 + k) & 1 ? 16 : 8;
+        m->modes |= (uint8_t)(1u << (mode[i] & 7));
+        if (m->other_mode == 0xFF && (mode[i] & 7) != 7)
+            m->other_mode = (uint8_t)(mode[i] & 7);
+    }
 }
 
-/* A line's value eased towards the newest update's (between.h): the lanes of a target that are places (a layer's
-   scroll, 16 bits; a window's edges, a byte each; Mode 7's A, 16 bits), each the shorter way round and only within
-   `far` (a jump is shown where it was). Other targets are not eased: they are switches, modes and colours. */
-static uint32_t line_ease(uint8_t target, uint32_t was, uint32_t now)
+static const LinesLayers *level_layers(LevelLineTable table)
 {
-    switch (target) {
-    case LINE_BG1_Y:
-    case LINE_BG2_X:
-    case LINE_BG3_Y:
-        return (uint16_t)(was + (uint32_t)between_ease(was & 0xFFFF, now & 0xFFFF, 0, 16, 64));
-    case LINE_M7_A:
-        return (uint16_t)(was + (uint32_t)between_ease(was & 0xFFFF, now & 0xFFFF, 0, 16, 0x2000));
-    case LINE_WINDOW1:
-    case LINE_WINDOW2: {
-        uint32_t l = (uint8_t)(was + (uint32_t)between_ease(was & 0xFF, now & 0xFF, 0, 8, 64));
-        uint32_t r = (uint8_t)((was >> 8) + (uint32_t)between_ease(was >> 8 & 0xFF, now >> 8 & 0xFF, 0, 8, 64));
+    static LinesLayers made[2];
+    static uint8_t have[2];
+    int k = table == LEVEL11_LAYERS_LINES;
 
-        return l | r << 8;
+    if (!have[k]) {
+        const uint16_t *v = level_line_values(table);
+        uint8_t layers[LINES];
+
+        for (int i = 0; i < LINES; i++)
+            layers[i] = (uint8_t)v[i];
+        lines_layers_make(&made[k], layers);
+        have[k] = 1;
     }
+    return &made[k];
+}
+
+static const LinesMode *level11_mode(void)
+{
+    static LinesMode made;
+    static int have;
+
+    if (!have) {
+        const uint16_t *v = level_line_values(LEVEL11_MODE_LINES);
+        uint8_t mode[LINES];
+
+        for (int i = 0; i < LINES; i++)
+            mode[i] = (uint8_t)v[i];
+        lines_mode_make(&made, mode);
+        have = 1;
+    }
+    return &made;
+}
+
+/* ---- what each effect sets ---- */
+
+typedef enum {
+    DRIVES_NOTHING, DRIVES_MAIN_LAYERS, DRIVES_SUB_LAYERS, DRIVES_MODE, DRIVES_BG2_X, DRIVES_BG3_Y, DRIVES_WINDOW1,
+    DRIVES_WINDOW2, DRIVES_FIXED_COLOUR, DRIVES_BG34_WINDOW_USE
+} Drives;
+
+static Drives drives(uint8_t effect)
+{
+    switch (effect) {
+    case LINES_LEVEL6_LAYERS:
+    case LINES_LEVEL11_LAYERS:
+    case LINES_SPRITE_BAND:
+        return DRIVES_MAIN_LAYERS;
+    case LINES_LOWER_SPRITES:
+        return DRIVES_SUB_LAYERS;
+    case LINES_LEVEL11_MODE:
+    case LINES_MODE_BAND:
+        return DRIVES_MODE;
+    case LINES_BACKDROP_BANDS:
+        return DRIVES_BG2_X;
+    case LINES_LEVEL11_BG3_Y:
+        return DRIVES_BG3_Y;
+    case LINES_CIRCLE_WINDOW:
+    case LINES_WAVES_WINDOW:
+    case LINES_BOXES_WINDOW:
+        return DRIVES_WINDOW1;
+    case LINES_SPOT_WINDOW:
+    case LINES_NARROW_WINDOW:
+        return DRIVES_WINDOW2;
+    case LINES_COLOUR_BANDS:
+        return DRIVES_FIXED_COLOUR;
+    case LINES_TEXT_BANDS:
+        return DRIVES_BG34_WINDOW_USE;
     default:
-        return was;
+        return DRIVES_NOTHING;
     }
 }
 
-/* the fraction of a layer's per-line scroll eased between updates (engine 6.10): 256ths; 0 where not eased */
-static int32_t line_sub[LINES];
+/* Whether a picture eases one effect's lines into another's (in the same place, between two states): the same
+   effect, or two that set the same window and that the original read the same way, a line's edges from the game's
+   tables through a pointer: the circle's window and the waves' (window 1), the spot's and the narrowing one
+   (window 2) */
+static int alike(uint8_t a, uint8_t b)
+{
+    if (a == b)
+        return 1;
+    if ((a == LINES_CIRCLE_WINDOW || a == LINES_WAVES_WINDOW) && (b == LINES_CIRCLE_WINDOW || b == LINES_WAVES_WINDOW))
+        return 1;
+    return (a == LINES_SPOT_WINDOW || a == LINES_NARROW_WINDOW) && (b == LINES_SPOT_WINDOW || b == LINES_NARROW_WINDOW);
+}
+
+/* whether the effect in `place` is shown in state `s`, and the effect */
+static int shown(const GameState *s, int place, uint8_t *effect)
+{
+    *effect = s->line_effect[place];
+    return (s->line_effects_on & LINES_ON(place)) != 0;
+}
+
+/* whether an effect gives its lines a value in state `s` (else it sets nothing: g.line_effects_made) */
+static int has_lines(const GameState *s, uint8_t effect)
+{
+    switch (effect) {
+    case LINES_NONE: return 0;
+    case LINES_LEVEL6_LAYERS:
+    case LINES_LEVEL11_MODE:
+    case LINES_LEVEL11_BG3_Y:
+    case LINES_LEVEL11_LAYERS:
+    case LINES_TEXT_BANDS: return 1;
+    default: return s->line_effects_made >> effect & 1;
+    }
+}
+
+static const LinesWindow *window_of(const GameState *s, uint8_t effect)
+{
+    switch (effect) {
+    case LINES_CIRCLE_WINDOW: return &s->circle_window;
+    case LINES_WAVES_WINDOW: return &s->waves_window;
+    case LINES_BOXES_WINDOW: return &s->boxes_window;
+    case LINES_SPOT_WINDOW: return &s->spot_window;
+    default: return &s->narrow_window;
+    }
+}
+
+/* a window's lines in state `s`, each its left edge and its right << 8 (from the effect's first line) */
+static void window_values(const GameState *s, uint8_t effect, uint32_t v[LINES])
+{
+    const LinesWindow *w = window_of(s, effect);
+
+    for (int i = 0; i < LINES; i++)
+        v[i] = w->left[i] | (uint32_t)w->right[i] << 8;
+}
+
+static const uint16_t *scroll_of(const GameState *s, uint8_t effect)
+{
+    return effect == LINES_BACKDROP_BANDS ? s->backdrop_band_x : level_line_values(LEVEL11_BG3_Y_LINES);
+}
+
+static const LinesMode *mode_of(const GameState *s, uint8_t effect)
+{
+    return effect == LINES_MODE_BAND ? &s->mode_band : level11_mode();
+}
+
+/* ---- the easing between updates ---- */
+
+/* A line's value eased towards the newest update's (between.h): a window's edges a byte each, a scroll 16 bits, each
+   the shorter way round and only within 64 (a jump is shown where it was) */
+static uint32_t window_ease(uint32_t was, uint32_t now)
+{
+    uint32_t l = (uint8_t)(was + (uint32_t)between_ease(was & 0xFF, now & 0xFF, 0, 8, 64));
+    uint32_t r = (uint8_t)((was >> 8) + (uint32_t)between_ease(was >> 8 & 0xFF, now >> 8 & 0xFF, 0, 8, 64));
+
+    return l | r << 8;
+}
+
+static uint16_t scroll_ease(uint16_t was, uint16_t now)
+{
+    return (uint16_t)(was + (uint32_t)between_ease(was, now, 0, 16, 64));
+}
 
 static uint8_t *window_far;         /* the developer's (video_lines_windows_sample): the lines whose step is too far to ease */
 
-/* A window channel's edges eased with the windows' own steps (between.h): from their step before the newest to the
-   newest, on the lines the channel sets in the picture's world and in both, when it is the same effect in both. 0
-   (nothing changed) when the windows' states do not both have it. Where the newest step came before the easing to
-   the one before had ended, a line eases from where the pictures had got to */
-static int window_track_values(const LineChannel *c, uint32_t top, uint32_t value[LINES], const uint8_t set[LINES])
+/* A window's lines eased with the windows' own steps (between.h): from their step before the newest to the newest,
+   when the place has an effect alike in both that sets the same window. 0 (nothing changed) when the windows' states
+   do not both have it. Where the newest step came before the easing to the one before had ended, a line eases from
+   where the pictures had got to */
+static int window_track(int place, uint8_t effect, uint32_t value[LINES], uint32_t lines)
 {
     static uint32_t from[LINES], to[LINES], before[LINES];
-    uint8_t set_from[LINES], set_to[LINES], set_before[LINES];
     const GameState *p, *w, *n;
     float pf, at, keep;
-    int ch = (int)(c - g.line_channel);
-    const LineChannel *cp, *cw, *cn;
+    uint8_t ep, ew, en;
 
     if (!between_windows(&p, &pf, &w, &n, &at))
         return 0;
-    cw = &w->line_channel[ch];
-    cn = &n->line_channel[ch];
-    if (!(w->line_effects_on >> ch & 1) || !(n->line_effects_on >> ch & 1) || cw->target != c->target ||
-        cn->target != c->target || cw->direct != cn->direct || !cw->cart.at != !cn->cart.at)
+    if (!shown(w, place, &ew) || !shown(n, place, &en) || drives(ew) != drives(effect) || drives(en) != drives(effect) ||
+        !alike(ew, en))
         return 0;
-    memset(set_from, 0, sizeof set_from);
-    memset(set_to, 0, sizeof set_to);
-    src = w;
-    channel_values(cw, top, from, set_from);
-    src = n;
-    channel_values(cn, top, to, set_to);
-    cp = &p->line_channel[ch];
-    if (pf < 1.0f && (p->line_effects_on >> ch & 1) && cp->target == c->target && cp->direct == cw->direct &&
-        !cp->cart.at == !cw->cart.at) {
-        memset(set_before, 0, sizeof set_before);
-        src = p;
-        channel_values(cp, top, before, set_before);
+    if (!has_lines(w, ew) || !has_lines(n, en))
+        return 1;
+    window_values(w, ew, from);
+    window_values(n, en, to);
+    if (pf < 1.0f && shown(p, place, &ep) && drives(ep) == drives(effect) && alike(ep, ew) && has_lines(p, ep)) {
+        window_values(p, ep, before);
         keep = between_amount_set(pf);
-        for (int i = 0; i < LINES; i++)
-            if (set_before[i] && set_from[i])
-                from[i] = line_ease(c->target, before[i], from[i]);
+        for (uint32_t i = 0; i < lines; i++)
+            from[i] = window_ease(before[i], from[i]);
         between_amount_set(keep);
     }
-    src = &g;
     keep = between_amount_set(at);
-    for (int i = 0; i < LINES; i++)
-        if (set[i] && set_from[i] && set_to[i]) {
-            /* at its step's end the newest exactly, a step too far to ease too */
-            value[i] = at >= 1.0f ? to[i] : line_ease(c->target, from[i], to[i]);
-            if (window_far && at < 1.0f) {
-                int dl = (int)(to[i] & 0xFF) - (int)(from[i] & 0xFF), dr = (int)(to[i] >> 8 & 0xFF) - (int)(from[i] >> 8 & 0xFF);
+    for (uint32_t i = 0; i < lines; i++) {
+        /* at its step's end the newest exactly, a step too far to ease too */
+        value[i] = at >= 1.0f ? to[i] : window_ease(from[i], to[i]);
+        if (window_far && at < 1.0f) {
+            int dl = (int)(to[i] & 0xFF) - (int)(from[i] & 0xFF), dr = (int)(to[i] >> 8 & 0xFF) - (int)(from[i] >> 8 & 0xFF);
 
-                window_far[i] = (uint8_t)(dl > 64 || dl < -64 || dr > 64 || dr < -64);
-            }
+            window_far[i] = (uint8_t)(dl > 64 || dl < -64 || dr > 64 || dr < -64);
         }
+    }
     between_amount_set(keep);
     return 1;
 }
@@ -227,143 +280,161 @@ void video_window_edges(uint8_t e[4])
     between_amount_set(keep);
 }
 
-static void send_channel(const LineChannel *c, uint32_t top)
+/* the same place's effect at the newest update, when alike and with lines there: NULL otherwise */
+static const GameState *now_alike(int place, uint8_t effect, uint8_t *now_effect)
 {
-    static uint32_t value[LINES], value_now[LINES];
+    const GameState *n = between_now();
+
+    if (!shown(n, place, now_effect) || !alike(*now_effect, effect) || !has_lines(n, *now_effect))
+        return NULL;
+    return n;
+}
+
+/* ---- to the engine: each effect's lines from line `top` (the first after the split's), `lines` of them ---- */
+
+static void send_window(int place, uint8_t effect, uint32_t top, uint32_t lines)
+{
+    static uint32_t value[LINES], now[LINES];
     static int32_t field[LINES];
-    uint8_t set[LINES], set_now[LINES];
-    int scroll = c->target == LINE_BG1_Y || c->target == LINE_BG2_X || c->target == LINE_BG3_Y;
+    int one = drives(effect) == DRIVES_WINDOW1;
 
-    memset(set, 0, sizeof set);
-    memset(line_sub, 0, sizeof line_sub);
-    channel_values(c, top, value, set);
-    if (between_easing() && (c->target == LINE_WINDOW1 || c->target == LINE_WINDOW2) && window_track_values(c, top, value, set)) {
-        /* the windows: eased with their own steps */
-    } else if (between_easing()) {
-        /* the same channel at the newest update, read from its state, when it is the same effect there */
-        const GameState *n = between_now();
-        const LineChannel *cn = &n->line_channel[c - g.line_channel];
+    window_values(&g, effect, value);
+    if (between_easing() && !window_track(place, effect, value, lines)) {
+        uint8_t en;
+        const GameState *n = now_alike(place, effect, &en);
 
-        if ((n->line_effects_on >> (c - g.line_channel) & 1) && cn->target == c->target && cn->direct == c->direct &&
-            !cn->cart.at == !c->cart.at) {
-            memset(set_now, 0, sizeof set_now);
-            src = n;
-            channel_values(cn, top, value_now, set_now);
-            src = &g;
-            for (int i = 0; i < LINES; i++)
-                if (set[i] && set_now[i]) {
-                    if (scroll && between_fractions()) {
-                        /* a whole scroll at each update, eased in 256ths: its whole pixels and its fraction */
-                        int64_t fx = between_ease_fx((int64_t)(value[i] & 0xFFFF) << 8, (int64_t)(value_now[i] & 0xFFFF) << 8, 24, 64 << 8);
+        if (n) {
+            window_values(n, en, now);
+            for (uint32_t i = 0; i < lines; i++)
+                value[i] = window_ease(value[i], now[i]);
+        }
+    }
+    /* the original's columns, in the picture's: the engine's origin does not move windows (video_window_left) */
+    for (uint32_t i = 0; i < lines; i++)
+        field[i] = video_window_left((int32_t)(value[i] & 0xFF));
+    nshvc_lines(top, lines, one ? NSHVC_LINE_WIN1_LEFT : NSHVC_LINE_WIN2_LEFT, field);
+    for (uint32_t i = 0; i < lines; i++)
+        field[i] = video_window_right((int32_t)(value[i] >> 8 & 0xFF));
+    nshvc_lines(top, lines, one ? NSHVC_LINE_WIN1_RIGHT : NSHVC_LINE_WIN2_RIGHT, field);
+}
 
-                        line_sub[i] = (int32_t)(fx & 0xFF);
-                        value[i] = (uint32_t)(fx >> 8) & 0xFFFF;
-                    } else {
-                        value[i] = line_ease(c->target, value[i], value_now[i]);
-                    }
+static void send_scroll(int place, uint8_t effect, uint32_t top, uint32_t lines)
+{
+    static uint16_t value[LINES];
+    static int32_t field[LINES], sub[LINES];   /* sub: the eased lines' fractions (engine 6.10), 256ths; 0 where not eased */
+    int bg2 = drives(effect) == DRIVES_BG2_X;
+
+    memcpy(value, scroll_of(&g, effect), sizeof value);
+    memset(sub, 0, sizeof sub);
+    if (between_easing()) {
+        uint8_t en;
+        const GameState *n = now_alike(place, effect, &en);
+
+        if (n) {
+            const uint16_t *now = scroll_of(n, en);
+
+            for (uint32_t i = 0; i < lines; i++) {
+                if (between_fractions()) {
+                    /* a whole scroll at each update, eased in 256ths: its whole pixels and its fraction */
+                    int64_t fx = between_ease_fx((int64_t)value[i] << 8, (int64_t)now[i] << 8, 24, 64 << 8);
+
+                    sub[i] = (int32_t)(fx & 0xFF);
+                    value[i] = (uint16_t)(fx >> 8);
+                } else {
+                    value[i] = scroll_ease(value[i], now[i]);
                 }
-        }
-    }
-    switch (c->target) {
-    case LINE_TM:
-    case LINE_TS:
-        for (int layer = 0; layer < 5; layer++) {
-            for (int i = 0; i < LINES; i++)
-                field[i] = (int32_t)(value[i] >> layer & 1);
-            if (layer < 4)
-                send((nshvc_line_field)((c->target == LINE_TM ? NSHVC_LINE_MAIN : NSHVC_LINE_SUB) + layer), field, set);
-            else
-                send(c->target == LINE_TM ? NSHVC_LINE_SPRITES_MAIN : NSHVC_LINE_SPRITES_SUB, field, set);
-        }
-        break;
-    case LINE_MODE:
-        for (int i = 0; i < LINES; i++)
-            field[i] = (int32_t)(value[i] & 7);
-        send(NSHVC_LINE_MODE, field, set);
-        for (int i = 0; i < LINES; i++)
-            field[i] = (int32_t)(value[i] >> 3 & 1);
-        send(NSHVC_LINE_BG3_PRIORITY, field, set);
-        for (int layer = 0; layer < 4; layer++) {
-            for (int i = 0; i < LINES; i++)
-                field[i] = value[i] >> (4 + layer) & 1 ? 16 : 8;
-            send((nshvc_line_field)(NSHVC_LINE_TILE_SIZE + layer), field, set);
-        }
-        break;
-    case LINE_WINDOW1:
-    case LINE_WINDOW2:
-        /* the original's columns, in the picture's: the engine's origin does not move windows (video_window_left) */
-        for (int i = 0; i < LINES; i++)
-            field[i] = video_window_left((int32_t)(value[i] & 0xFF));
-        send(c->target == LINE_WINDOW1 ? NSHVC_LINE_WIN1_LEFT : NSHVC_LINE_WIN2_LEFT, field, set);
-        for (int i = 0; i < LINES; i++)
-            field[i] = video_window_right((int32_t)(value[i] >> 8 & 0xFF));
-        send(c->target == LINE_WINDOW1 ? NSHVC_LINE_WIN1_RIGHT : NSHVC_LINE_WIN2_RIGHT, field, set);
-        break;
-    case LINE_BG1_Y:
-    case LINE_BG2_X:
-    case LINE_BG3_Y:
-        /* 10 bits as the hardware's scroll; a layer shown from a level's whole-level map (video/level_maps.c) is
-           longer than that, so its scroll is a signed 16-bit position */
-        for (int i = 0; i < LINES; i++) {
-            int layer = c->target == LINE_BG2_X ? 1 : 0;
-            int32_t mx, my;
-
-            level_maps_margin(layer, &mx, &my);     /* the level's (0, 0) is inside the map's margins */
-            field[i] = level_maps_active(layer) && c->target != LINE_BG3_Y
-                           ? (int32_t)(int16_t)value[i] + (c->target == LINE_BG2_X ? mx : my)
-                           : (int32_t)(value[i] & 0x3FF);
-        }
-        if (c->target == LINE_BG2_X && video_level_view())
-            for (int i = 0; i < LINES; i++)
-                field[i] -= view.dx;    /* the original's screen is dx across in a level's view (video_draw) */
-        send(c->target == LINE_BG1_Y ? NSHVC_LINE_SCROLL_Y + 0 : c->target == LINE_BG2_X ? NSHVC_LINE_SCROLL_X + 1
-                                                                                         : NSHVC_LINE_SCROLL_Y + 2,
-             field, set);
-        if (between_fractions())        /* the eased lines' fractions, and 0 on the lines not eased (engine 6.10) */
-            send(c->target == LINE_BG1_Y ? NSHVC_LINE_SCROLL_Y_SUB + 0 : c->target == LINE_BG2_X ? NSHVC_LINE_SCROLL_X_SUB + 1
-                                                                                             : NSHVC_LINE_SCROLL_Y_SUB + 2,
-                 line_sub, set);
-        break;
-    case LINE_FIXED: {
-        /* each write sets the channels its bits 5-7 name (red, green, blue)
-           to its low 5 bits; the others keep theirs, from the frame's */
-        uint8_t r = g.fixed_red, gr = g.fixed_green, b = g.fixed_blue;
-
-        for (int i = 0; i < LINES; i++) {
-            if (set[i]) {
-                uint8_t v = (uint8_t)value[i];
-
-                if (v & 0x20)
-                    r = v & 0x1F;
-                if (v & 0x40)
-                    gr = v & 0x1F;
-                if (v & 0x80)
-                    b = v & 0x1F;
             }
-            field[i] = (int32_t)(r | gr << 5 | b << 10);
         }
-        send(NSHVC_LINE_FIXED, field, set);
+    }
+    if (bg2) {
+        /* 10 bits as the hardware's scroll; BG2 shown from a level's whole-level map (video/level_maps.c) is longer
+           than that, so its scroll is a signed 16-bit position, from the level's (0, 0) inside the map's margins */
+        int32_t mx, my;
+        int whole = level_maps_active(1);
+
+        level_maps_margin(1, &mx, &my);
+        for (uint32_t i = 0; i < lines; i++)
+            field[i] = whole ? (int16_t)value[i] + mx : value[i] & 0x3FF;
+        if (video_level_view())
+            for (uint32_t i = 0; i < lines; i++)
+                field[i] -= view.dx;    /* the original's screen is dx across in a level's view (video_draw) */
+    } else {
+        for (uint32_t i = 0; i < lines; i++)
+            field[i] = value[i] & 0x3FF;
+    }
+    nshvc_lines(top, lines, bg2 ? NSHVC_LINE_SCROLL_X + 1 : NSHVC_LINE_SCROLL_Y + 2, field);
+    if (between_fractions())        /* the eased lines' fractions, and 0 on the lines not eased (engine 6.10) */
+        nshvc_lines(top, lines, bg2 ? NSHVC_LINE_SCROLL_X_SUB + 1 : NSHVC_LINE_SCROLL_Y_SUB + 2, sub);
+}
+
+static void send_layers(const LinesLayers *l, nshvc_line_field first_bg, nshvc_line_field sprites, uint32_t top, uint32_t lines)
+{
+    for (int k = 0; k < 4; k++)
+        nshvc_lines(top, lines, (nshvc_line_field)(first_bg + k), l->bg[k]);
+    nshvc_lines(top, lines, sprites, l->sprites);
+}
+
+static void send_place(int place, uint32_t top)
+{
+    static const int32_t none[LINES];       /* no layer on: the BG layers on the sub screen under effect 9 */
+    static int32_t field[LINES];
+    uint8_t effect = g.line_effect[place];
+    uint32_t lines = LINES - top;
+
+    if (!has_lines(&g, effect) || top >= LINES)
+        return;
+    switch (drives(effect)) {
+    case DRIVES_MAIN_LAYERS:
+        send_layers(effect == LINES_SPRITE_BAND ? &g.sprite_band
+                    : level_layers(effect == LINES_LEVEL6_LAYERS ? LEVEL6_LAYERS_LINES : LEVEL11_LAYERS_LINES),
+                    NSHVC_LINE_MAIN, NSHVC_LINE_SPRITES_MAIN, top, lines);
+        break;
+    case DRIVES_SUB_LAYERS:
+        for (int k = 0; k < 4; k++)
+            nshvc_lines(top, lines, (nshvc_line_field)(NSHVC_LINE_SUB + k), none);
+        nshvc_lines(top, lines, NSHVC_LINE_SPRITES_SUB, g.lower_sprites);
+        break;
+    case DRIVES_MODE: {
+        const LinesMode *m = mode_of(&g, effect);
+
+        nshvc_lines(top, lines, NSHVC_LINE_MODE, m->mode);
+        nshvc_lines(top, lines, NSHVC_LINE_BG3_PRIORITY, m->bg3_priority);
+        for (int k = 0; k < 4; k++)
+            nshvc_lines(top, lines, (nshvc_line_field)(NSHVC_LINE_TILE_SIZE + k), m->tile_size[k]);
         break;
     }
-    case LINE_WINDOW_USE_BG34:
-        /* a byte a line: BG3's window use in its low nibble, BG4's in its high */
-        for (int layer = 2; layer < 4; layer++) {
-            for (int i = 0; i < LINES; i++)
-                field[i] = video_window_use((uint8_t)(value[i] >> (4 * (layer - 2)) & 0xF), g.window_logic[layer]);
-            send((nshvc_line_field)(NSHVC_LINE_WIN_USE + layer), field, set);
-        }
+    case DRIVES_WINDOW1:
+    case DRIVES_WINDOW2:
+        send_window(place, effect, top, lines);
         break;
-    case LINE_M7_A:
-        for (int i = 0; i < LINES; i++)
-            field[i] = (int16_t)value[i];
-        send(NSHVC_LINE_M7_A, field, set);
+    case DRIVES_BG2_X:
+    case DRIVES_BG3_Y:
+        send_scroll(place, effect, top, lines);
+        break;
+    case DRIVES_FIXED_COLOUR: {
+        /* the channels the bands set; the others the frame's */
+        const LinesColour *c = &g.colour_bands;
+
+        for (uint32_t i = 0; i < lines; i++)
+            field[i] = (c->red[i] < 0 ? g.fixed_red : c->red[i]) | (c->green[i] < 0 ? g.fixed_green : c->green[i]) << 5 |
+                       (c->blue[i] < 0 ? g.fixed_blue : c->blue[i]) << 10;
+        nshvc_lines(top, lines, NSHVC_LINE_FIXED, field);
+        break;
+    }
+    case DRIVES_BG34_WINDOW_USE:
+        /* BG3's and BG4's window use: the bands', with the frame's logic */
+        for (int layer = 2; layer < 4; layer++) {
+            for (uint32_t i = 0; i < lines; i++)
+                field[i] = g.text_band_use[layer - 2][i] | (g.window_logic[layer] & 3) << 4;
+            nshvc_lines(top, lines, (nshvc_line_field)(NSHVC_LINE_WIN_USE + layer), field);
+        }
         break;
     default: {
-        static int told[LINE_TARGETS];
+        static int told;
 
-        if (!told[c->target]) {
-            told[c->target] = 1;
-            fprintf(stderr, "unconverted: per-line effect target %u\n", c->target);
+        if (!told) {
+            told = 1;
+            fprintf(stderr, "video: per-line effect %u in place %d sets nothing\n", effect, place);
         }
         break;
     }
@@ -372,78 +443,72 @@ static void send_channel(const LineChannel *c, uint32_t top)
 
 void video_lines_send(uint32_t top)
 {
-    for (int ch = 1; ch < 8; ch++)
-        if (g.line_effects_on >> ch & 1)
-            send_channel(&g.line_channel[ch], top);
+    for (int place = 1; place < LINE_PLACES; place++)
+        if (g.line_effects_on & LINES_ON(place))
+            send_place(place, top);
 }
 
 int video_lines_tile_mode(void)
 {
-    for (int ch = 1; ch < 8; ch++) {
-        const LineChannel *c = &g.line_channel[ch];
-        uint32_t value[LINES];
-        uint8_t set[LINES];
+    for (int place = 1; place < LINE_PLACES; place++) {
+        uint8_t effect;
 
-        if (!(g.line_effects_on >> ch & 1) || c->target != LINE_MODE)
-            continue;
-        memset(set, 0, sizeof set);
-        channel_values(c, 0, value, set);
-        for (int i = 0; i < LINES; i++)
-            if (set[i] && (value[i] & 7) != 7)
-                return (int)(value[i] & 7);
+        if (shown(&g, place, &effect) && drives(effect) == DRIVES_MODE && has_lines(&g, effect) &&
+            mode_of(&g, effect)->other_mode != 0xFF)
+            return mode_of(&g, effect)->other_mode;
     }
     return 1;
 }
 
-/* whether a mode effect that is on puts any line in mode `mode` (offset-per-tile is drawn only on such lines) */
+/* whether a mode effect that is shown puts any line in mode `mode` (offset-per-tile is drawn only on such lines) */
 int video_lines_have_mode(int mode)
 {
-    for (int ch = 1; ch < 8; ch++) {
-        const LineChannel *c = &g.line_channel[ch];
-        uint32_t value[LINES];
-        uint8_t set[LINES];
+    for (int place = 1; place < LINE_PLACES; place++) {
+        uint8_t effect;
 
-        if (!(g.line_effects_on >> ch & 1) || c->target != LINE_MODE)
-            continue;
-        memset(set, 0, sizeof set);
-        channel_values(c, 0, value, set);
-        for (int i = 0; i < LINES; i++)
-            if (set[i] && (int)(value[i] & 7) == mode)
-                return 1;
+        if (shown(&g, place, &effect) && drives(effect) == DRIVES_MODE && has_lines(&g, effect) &&
+            mode_of(&g, effect)->modes >> mode & 1)
+            return 1;
     }
     return 0;
 }
 
-/* the developer's (between.c, ALADDIN_DEV_STEPS): a hash of the window edges each line shows, from the channels that
-   set them, and of the frame's own window edges */
+static int sets_window(uint8_t effect)
+{
+    return drives(effect) == DRIVES_WINDOW1 || drives(effect) == DRIVES_WINDOW2;
+}
+
+/* the developer's (between.c, ALADDIN_DEV_STEPS) and the windows' steps: a hash of the window edges each line shows,
+   from the effects that set them, and of the frame's own window edges */
 uint32_t video_lines_windows_hash(void)
 {
     static uint32_t value[LINES];
-    uint8_t set[LINES];
     uint32_t h = 2166136261u;
 
     for (int k = 0; k < 4; k++)
         h = (h ^ g.window_edges[k]) * 16777619u;
-    for (int ch = 1; ch < 8; ch++) {
-        const LineChannel *c = &g.line_channel[ch];
+    for (int place = 1; place < LINE_PLACES; place++) {
+        uint8_t effect;
+        int has;
 
-        if (!(g.line_effects_on >> ch & 1) || (c->target != LINE_WINDOW1 && c->target != LINE_WINDOW2))
+        if (!shown(&g, place, &effect) || !sets_window(effect))
             continue;
-        memset(set, 0, sizeof set);
-        channel_values(c, 0, value, set);
+        has = has_lines(&g, effect);
+        if (has)
+            window_values(&g, effect, value);
         for (int i = 0; i < LINES; i++)
-            h = (h ^ (set[i] ? value[i] : 0xFFFFFFFFu)) * 16777619u;
+            h = (h ^ (has ? value[i] : 0xFFFFFFFFu)) * 16777619u;
     }
     return h;
 }
 
 /* the developer's (between.c, ALADDIN_DEV_STEP_CHECK): the window edges a picture shows, eased: the frame's four in
-   value[0..3], then each window channel's lines (up to two channels, LINES each; 0xFFFFFFFF on a line it does not
+   value[0..3], then each window effect's lines (up to two effects, LINES each; 0xFFFFFFFF on a line it does not
    set), and in far[] the lines whose step was too far to ease (a line of window appearing or going) */
 void video_lines_windows_sample(uint32_t value[4 + 2 * LINES], uint8_t far[4 + 2 * LINES])
 {
     static uint32_t v[LINES];
-    uint8_t set[LINES], e[4];
+    uint8_t e[4];
     int k = 0;
     const GameState *p, *w, *n;
     float pf, at;
@@ -461,39 +526,115 @@ void video_lines_windows_sample(uint32_t value[4 + 2 * LINES], uint8_t far[4 + 2
         }
     for (int j = 4; j < 4 + 2 * LINES; j++)
         value[j] = 0xFFFFFFFFu;
-    for (int ch = 1; ch < 8 && k < 2; ch++) {
-        const LineChannel *c = &g.line_channel[ch];
+    for (int place = 1; place < LINE_PLACES && k < 2; place++) {
+        uint8_t effect;
 
-        if (!(g.line_effects_on >> ch & 1) || (c->target != LINE_WINDOW1 && c->target != LINE_WINDOW2))
+        if (!shown(&g, place, &effect) || !sets_window(effect))
             continue;
-        memset(set, 0, sizeof set);
-        channel_values(c, 0, v, set);
-        window_far = far + 4 + k * LINES;
-        window_track_values(c, 0, v, set);
-        window_far = NULL;
-        for (int i = 0; i < LINES; i++)
-            value[4 + k * LINES + i] = set[i] ? v[i] : 0xFFFFFFFFu;
+        if (has_lines(&g, effect)) {
+            window_values(&g, effect, v);
+            window_far = far + 4 + k * LINES;
+            window_track(place, effect, v, LINES);
+            window_far = NULL;
+            for (int i = 0; i < LINES; i++)
+                value[4 + k * LINES + i] = v[i];
+        }
         k++;
     }
 }
 
-/* the developer's (between.c, ALADDIN_DEV_STEPS): a hash of the values each line takes from the channels of target
-   `target` (LINE_FIXED: the colour bands) */
-uint32_t video_lines_target_hash(uint8_t target)
+/* the developer's (between.c, ALADDIN_DEV_STEPS): a hash of the colour bands' lines, when shown */
+uint32_t video_lines_colour_hash(void)
 {
-    static uint32_t value[LINES];
-    uint8_t set[LINES];
     uint32_t h = 2166136261u;
 
-    for (int ch = 1; ch < 8; ch++) {
-        const LineChannel *c = &g.line_channel[ch];
+    for (int place = 1; place < LINE_PLACES; place++) {
+        uint8_t effect;
 
-        if (!(g.line_effects_on >> ch & 1) || c->target != target)
+        if (!shown(&g, place, &effect) || effect != LINES_COLOUR_BANDS)
             continue;
-        memset(set, 0, sizeof set);
-        channel_values(c, 0, value, set);
         for (int i = 0; i < LINES; i++)
-            h = (h ^ (set[i] ? value[i] : 0xFFFFFFFFu)) * 16777619u;
+            h = (h ^ (uint8_t)g.colour_bands.red[i] ^ (uint32_t)(uint8_t)g.colour_bands.green[i] << 8 ^
+                 (uint32_t)(uint8_t)g.colour_bands.blue[i] << 16) * 16777619u;
     }
     return h;
+}
+
+/* ---- the places, for the effects ---- */
+
+void line_effect_set(int place, LineEffect effect)
+{
+    g.line_effect[place] = (uint8_t)effect;
+}
+
+void line_effect_show(int place)
+{
+    g.line_effects_on |= (uint8_t)LINES_ON(place);
+}
+
+void line_effect_hide(int place)
+{
+    g.line_effects_on &= (uint8_t)~LINES_ON(place);
+}
+
+/*
+ * A window's row, as the circle and the waves write theirs (a row a line).
+ * The original's tables for them are two runs of 127 lines, a pair of bytes
+ * a line, the second run from the next page: so row 127 is never shown, and
+ * line 127 on shows the row after its own (the circle's lower half drawn a
+ * line higher). Rows past line 223's are not shown.
+ */
+#define WINDOW_ROWS_RUN 127
+
+void lines_window_row_set(LinesWindow *w, unsigned row, uint8_t left, uint8_t right)
+{
+    unsigned line = row < WINDOW_ROWS_RUN ? row : row - 1;
+
+    if (row == WINDOW_ROWS_RUN || line >= LINES)
+        return;
+    w->left[line] = left;
+    w->right[line] = right;
+}
+
+/* an effect's lines made, or not (it sets nothing) */
+void line_effect_made(LineEffect effect, int made)
+{
+    if (made)
+        g.line_effects_made |= 1u << effect;
+    else
+        g.line_effects_made &= ~(1u << effect);
+}
+
+/* every per-line effect hidden (the original's $03B6 cleared); what each place holds is kept */
+void LineEffectsOff(void)
+{
+    g.line_effects_on = 0;
+}
+
+/* ---- the levels' own (their screen set-ups, level/level_screen_setups.c) ---- */
+
+/* level 6's: the main screen's layers from its table, and the drifting backdrop bands (ParallaxDrift's), both shown
+   alone */
+void Level6LinesSetUp(void)
+{
+    line_effect_set(LINES_PLACE_LEVEL, LINES_LEVEL6_LAYERS);
+    line_effect_set(LINES_PLACE_DRIFT, LINES_BACKDROP_BANDS);
+    parallax_drift_bands_set();
+    g.line_effects_on = (uint8_t)(LINES_ON(LINES_PLACE_LEVEL) | LINES_ON(LINES_PLACE_DRIFT));
+}
+
+/* level $11's three tables (its modes, BG3's y and the main screen's layers) in places 1-3, set up and not shown:
+   kind $81's scene shows them */
+void Level11LinesSetUp(void)
+{
+    line_effect_set(LINES_PLACE_LEVEL, LINES_LEVEL11_MODE);
+    line_effect_set(LINES_PLACE_LEVEL + 1, LINES_LEVEL11_BG3_Y);
+    line_effect_set(LINES_PLACE_LEVEL + 2, LINES_LEVEL11_LAYERS);
+}
+
+/* the backdrop's bands (BandTable's, video/parallax.c) on BG2's x, shown alone: levels 0, 2 and 3's */
+void BackdropBandsShow(void)
+{
+    line_effect_set(LINES_PLACE_BACKDROP, LINES_BACKDROP_BANDS);
+    g.line_effects_on = (uint8_t)LINES_ON(LINES_PLACE_BACKDROP);
 }

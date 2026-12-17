@@ -9,11 +9,11 @@
 #   build/builder/dist/AladdinBuilder-VERSION-Linux-arm64.tar.gz   and game/ (the payload), per CPU
 #
 # Each carries the game (native/aladdin on nativeshvc) built with none of the
-# cartridge's data in it: the game reads cart.dat, which the builder writes
+# cartridge's data in it: the game reads game.dat, which the builder writes
 # from the player's ROM, and level_pictures.dat, which the builder has the
-# game make from cart.dat; check_payload.py proves the executables carry no
+# game make from game.dat; check_payload.py proves the executables carry no
 # data before anything is packaged. The payload is built from HEAD, or REV
-# (a worktree of it at build/builder/tree, so cart.dat and level_pictures.dat,
+# (a worktree of it at build/builder/tree, so game.dat and level_pictures.dat,
 # which are never committed, cannot be in it), never from the working tree,
 # so what is released is what is committed. Its icon, and the builder's, is
 # the game's own (native/aladdin/icon/icon.png, made into each system's form
@@ -128,11 +128,14 @@ for A in amd64 arm64; do
 done
 
 # ---- macOS: Aladdin Builder.app ---------------------------------------------------------------
+# the game's converter (ROM to game.dat), from the same source as the payload's game
+CONVERT="$(ls "$G"/tools/convert/*.c | grep -v '/main\.c$') $G/src/data/store.c $G/src/data/pool.c"
+CONVERT_I="-I$G/src -I$G/tools/convert"
 APP="$B/mac/Aladdin Builder.app"
 rm -rf "$B/mac"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/payload"
 clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -O2 -Wall -Wextra -fobjc-arc -DRB_VERSION="\"$VERSION\"" \
-    -Ibuilder/src/core -I$B/gen builder/src/core/*.c builder/src/mac/main.m -framework Cocoa \
+    -Ibuilder/src/core -I$B/gen $CONVERT_I builder/src/core/*.c $CONVERT builder/src/mac/main.m -framework Cocoa \
     -o "$APP/Contents/MacOS/AladdinBuilder"
 sed "s/@VERSION@/$VERSION/g" builder/src/mac/Info.plist > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
@@ -157,9 +160,9 @@ x86_64-w64-mingw32-windres -I$B/win -Ibuilder/src/win builder/src/win/builder.rc
 rm -rf $DIST/AladdinBuilder-*-Windows.* "$B/win/Aladdin Builder"
 mkdir -p "$B/win/Aladdin Builder/game"
 OBJS=
-for s in builder/src/core/*.c builder/src/win/main.c; do
+for s in builder/src/core/*.c $CONVERT builder/src/win/main.c; do
     o=$B/win/$(basename $s .c).o
-    x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -DUNICODE -D_UNICODE -DRB_VERSION="\"$VERSION\"" -Ibuilder/src/core -I$B/gen \
+    x86_64-w64-mingw32-gcc -O2 -Wall -Wextra -DUNICODE -D_UNICODE -DRB_VERSION="\"$VERSION\"" -Ibuilder/src/core -I$B/gen $CONVERT_I \
         -c $s -o $o
     OBJS="$OBJS $o"
 done

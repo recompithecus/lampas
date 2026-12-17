@@ -94,6 +94,7 @@ uint8_t story_text_byte(uint16_t at);
 
 typedef struct SequenceList {
     uint8_t length;             /* its length in bytes, 3 an entry */
+    uint8_t pad[3];
     DataRef list;
 } SequenceList;
 typedef struct SequenceEntry {
@@ -110,6 +111,7 @@ SequenceEntry sequence_entry(DataRef list, uint8_t index);  /* index: the entry'
 typedef struct TileQuarter {
     int16_t vram_offset;        /* from the VRAM word of the tile's bottom right quarter */
     uint8_t place;              /* its word in the metatile: 0-3 */
+    uint8_t pad;
 } TileQuarter;
 TileQuarter tile_quarter(unsigned quarter);     /* quarter 0-3 */
 /* the word `offset` bytes into the metatiles `metatiles` names (from the

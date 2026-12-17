@@ -8,8 +8,8 @@
  * A game with no picture whose music code is the native driver. From the
  * original's run (APU.BIN, as sound_check reads it) it takes the DSP sample at
  * which the original's driver started, finished each command and began each
- * tick, and does the same at the same sample: driver_start, the command
- * (a song's upload as SongPlay's blocks, a fade with the original's speed),
+ * tick, and does the same at the same sample: driver_start, the request
+ * (a song's upload as its song, a fade with the original's speed),
  * driver_tick. Samples are counted from power-on on both sides, so OUT.RAW
  * lines up with the original's --sound sample for sample. What still differs
  * is when inside a tick each voice change lands (the original's are spread
@@ -25,6 +25,14 @@
 #include "audio/music.h"
 #include "audio/sound.h"
 #include "data/data.h"
+#include "data/sound_tables.h"
+
+/* the game's runahead, which sound.c and music.c ask: none here */
+int runahead_ahead(void) { return 0; }
+int runahead_guard(void) { return 0; }
+int runahead_headless(void) { return 1; }
+
+#define SONG_AT 0x0D20     /* where the original received a song (its list's one block) */
 
 enum { EV_START, EV_COMMAND, EV_SONG, EV_TICK };
 typedef struct { uint32_t sample; uint8_t kind, command; uint16_t speed; uint8_t list; } Event;
@@ -42,7 +50,7 @@ static int song_received(const uint8_t *ram)
         if (sound_list_blocks(list) != 1)
             continue;
         b = sound_list_block(list, 0);
-        if (b.to == DATA_SONG_BLOCKS && !memcmp(&ram[b.to], b.bytes, b.length))
+        if (b.to == SONG_AT && !memcmp(&ram[b.to], b.bytes, b.length))
             return (int)list;
     }
     return -1;
@@ -128,18 +136,11 @@ static void tick(void)
                     music_take(message, n);
             break;
         case EV_COMMAND:
-            driver_command(e->command, e->speed, 0);
+            driver_request(e->command, (uint8_t)(e->speed >> 8));
             break;
-        case EV_SONG: {
-            int k, nb = sound_list_blocks(e->list);
-            driver_command(0xF9, 0, 0);
-            for (k = 0; k < nb; k++) {
-                SoundBlock b = sound_list_block(e->list, (unsigned)k);
-                driver_song(b.to, b.bytes, b.length);
-            }
-            driver_command(0xFB, 0, 0);
+        case EV_SONG:
+            driver_song((uint8_t)(e->list - SOUND_SONG_FIRST));
             break;
-        }
         case EV_TICK:
             driver_tick();
             break;

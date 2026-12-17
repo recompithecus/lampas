@@ -8,9 +8,7 @@
 
 int Kind7DKeepSpot(Actor *a);   /* kind $7D's start (kind7d.c): this kind's second entry */
 
-#define MOVE_FRAMES OWN_40      /* +$40 (word): frames left of its move ($0333) */
-#define HUM OWN_42              /* +$42: frames until its hum is queued again */
-#define SOUNDED OWN_43          /* +$43: nonzero, its end sound was queued */
+/* its own bytes: own.k7c (move_frames, hum, sounded) */
 
 #define MOVE_LENGTH 0x0333
 #define SCROLL_END 0x08E8       /* once the play field's scroll x reaches it, the mover's sounds stop */
@@ -42,22 +40,20 @@ static void MoverSound(uint8_t command)
 static bool BackdropOffsetStep(Actor *a)
 {
     uint32_t offset = g.backdrop_offset_y | (uint32_t)g.backdrop_offset_y_high << 16;
-    uint16_t frames = (uint16_t)(a->own.bytes[MOVE_FRAMES] | a->own.bytes[MOVE_FRAMES + 1] << 8);
+    uint16_t frames = a->own.k7c.move_frames;
 
     offset += backdrop_step(a->facing);
     g.backdrop_offset_y = (uint16_t)offset;
     g.backdrop_offset_y_high = (uint16_t)(offset >> 16);
     frames--;
-    a->own.bytes[MOVE_FRAMES] = (uint8_t)frames;
-    a->own.bytes[MOVE_FRAMES + 1] = (uint8_t)(frames >> 8);
+    a->own.k7c.move_frames = frames;
     return frames == 0;
 }
 
 /* a move's start: $0333 frames to count out */
 static void move_start(Actor *a)
 {
-    a->own.bytes[MOVE_FRAMES] = (uint8_t)MOVE_LENGTH;
-    a->own.bytes[MOVE_FRAMES + 1] = (uint8_t)(MOVE_LENGTH >> 8);
+    a->own.k7c.move_frames = MOVE_LENGTH;
 }
 
 /*
@@ -76,17 +72,17 @@ int Kind7CStart(Actor *a)
         a->x = 0;
         a->y = with_pixels(a->y, 0);
         a->flags = 0x80;
-        a->own.bytes[HUM] = 0;
-        a->own.bytes[SOUNDED] = 0;
+        a->own.k7c.hum = 0;
+        a->own.k7c.sounded = 0;
         move_start(a);
         a->resume = MOVE;
         return 1;
     case ACTOR_START_SECOND:
         return ActorRunAs(a, Kind7DKeepSpot, ACTOR_START);
     case MOVE:
-        if (--a->own.bytes[HUM] & 0x80) {
+        if (--a->own.k7c.hum & 0x80) {
             MoverSound(0x3F);
-            a->own.bytes[HUM] = 0x30;
+            a->own.k7c.hum = 0x30;
         }
         if (!BackdropOffsetStep(a))
             return 1;
@@ -110,10 +106,10 @@ int Kind7CStart(Actor *a)
 int Kind7CWait(Actor *a)
 {
     if (!camera_past_x08e8())
-        a->own.bytes[SOUNDED] = 0;
-    else if (!a->own.bytes[SOUNDED]) {
+        a->own.k7c.sounded = 0;
+    else if (!a->own.k7c.sounded) {
         SoundQueueAdd(0xF1);
-        a->own.bytes[SOUNDED]++;
+        a->own.k7c.sounded++;
     }
     return ACTOR_GOES_ON;
 }

@@ -20,7 +20,7 @@
  */
 uint8_t PadFacing(void)
 {
-    return pad_facing(pad_dirs() & 0x03);
+    return pad_facing(directions_held() & 3u);    /* Right and Left alone */
 }
 
 /*
@@ -405,7 +405,7 @@ bool PlayerAppleThrow(Actor *a)
 
 /*
  * @routine 81:D1F5 PlayerJumpPoseStep
- * WHAT IT DOES: Steps the pose of his jump by its step (POSE_FRAMES): 0
+ * WHAT IT DOES: Steps the pose of his jump by its step (own.player.pose_frames): 0
  * move 4 for 14 frames; 1 then move $0D, the height reached kept; 2 move
  * $0E once he is lower than that; 3 holds. 4 and 5 sound 2, move 9 for 16
  * frames. 6 move $11 and back to step 1 for $12 frames; 7 move $0D after
@@ -415,26 +415,25 @@ void PlayerJumpPoseStep(Actor *a)
 {
     uint16_t top;
 
-    switch (POSE_FRAMES(a)) {
+    switch (a->own.player.pose_frames) {
     case 0:
         PlayerMoveStart(a, 0x04);
-        POSE_FRAMES(a)++;
-        POSE_TIMER(a) = 0x0E;
+        a->own.player.pose_frames++;
+        a->own.player.pose_timer = 0x0E;
         return;
     case 1:
-        if (--POSE_TIMER(a))
+        if (--a->own.player.pose_timer)
             return;
         PlayerMoveStart(a, 0x0D);
-        TOP_Y_LOW(a) = (uint8_t)y_pixels(a);
-        TOP_Y_HIGH(a) = (uint8_t)(y_pixels(a) >> 8);
-        POSE_FRAMES(a)++;
+        a->own.player.top_y = y_pixels(a);
+        a->own.player.pose_frames++;
         return;
     case 2:
-        top = top_y(a);
+        top = a->own.player.top_y;
         if (!(top & 0x8000) && top >= y_pixels(a))
             return;
         PlayerMoveStart(a, 0x0E);
-        POSE_FRAMES(a)++;
+        a->own.player.pose_frames++;
         return;
     case 3:
         return;
@@ -442,25 +441,25 @@ void PlayerJumpPoseStep(Actor *a)
     case 5:
         SoundQueueAdd(0x02);
         PlayerMoveStart(a, 0x09);
-        POSE_TIMER(a) = 0x10;
-        POSE_FRAMES(a)++;
+        a->own.player.pose_timer = 0x10;
+        a->own.player.pose_frames++;
         return;
     case 6:
         PlayerMoveStart(a, 0x11);
-        POSE_FRAMES(a) = 0x01;
-        POSE_TIMER(a) = 0x12;
+        a->own.player.pose_frames = 0x01;
+        a->own.player.pose_timer = 0x12;
         return;
     case 7:
-        if (--POSE_TIMER(a))
+        if (--a->own.player.pose_timer)
             return;
         PlayerMoveStart(a, 0x0D);
-        POSE_FRAMES(a)++;
+        a->own.player.pose_frames++;
         return;
     case 8:
         if (a->speed_y < 0)
             return;
         PlayerMoveStart(a, 0x0E);
-        POSE_FRAMES(a) = 0x03;
+        a->own.player.pose_frames = 0x03;
         return;
     default: {
         /* past the table's nine steps the original jumps where the bytes
@@ -468,7 +467,7 @@ void PlayerJumpPoseStep(Actor *a)
         static int told;
 
         if (!told++)
-            fprintf(stderr, "PlayerJumpPoseStep: step %u past its table not converted\n", POSE_FRAMES(a));
+            fprintf(stderr, "PlayerJumpPoseStep: step %u past its table not converted\n", a->own.player.pose_frames);
         return;
     }
     }

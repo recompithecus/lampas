@@ -21,19 +21,19 @@ void ActorSpawnRing(Actor *a)
     uint8_t byte07 = a->spawn_byte, byte08 = a->anim_flags;
     uint8_t at = 0;
 
-    a->own.bytes[OWN_40] = 5;
+    a->own.ring.left = 5;
     for (;;) {
         RingStep r = ring_step(at);
 
         a->x = with_pixels(a->x, (uint16_t)(pixels(a->x) + r.dx));
         a->y = with_pixels(a->y, (uint16_t)(pixels(a->y) + r.dy));
-        a->own.bytes[OWN_43] = at;
+        a->own.ring.at = at;
         a->spawn_byte = 1;
         a->spawn_at = 0;
         if (!ActorCreateChild8(a, RING_KIND))
             break;
-        at = (uint8_t)(a->own.bytes[OWN_43] + 4);
-        if (--a->own.bytes[OWN_40] == 0)
+        at = (uint8_t)(a->own.ring.at + 4);
+        if (--a->own.ring.left == 0)
             break;
     }
     a->spawn_byte = byte07;

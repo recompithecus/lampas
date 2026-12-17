@@ -31,12 +31,12 @@
 #include "video/view.h"
 
 #define MAGIC 0x504E5341u               /* "ASNP" */
-#define FORMAT 1u
+#define FORMAT 2u               /* 2: the DataRefs are places in game.dat */
 
 enum { TAG_G = 1, TAG_KEPT, TAG_STAT, TAG_LMAP, TAG_VIEW, TAG_ART, TAG_OAM, TAG_SOUND, TAG_COUNT };
 
-/* a pointer field written as a code: its kind in the top byte, then an offset in g, an offset in the cartridge, or a code id */
-enum { PK_NULL = 0, PK_G = 1, PK_CODE = 2, PK_CART = 3 };
+/* a pointer field written as a code: its kind in the top byte, then an offset in g or a code id */
+enum { PK_NULL = 0, PK_G = 1, PK_CODE = 2 };
 #define PK_SHIFT (8 * sizeof(uintptr_t) - 8)
 #define PK(kind, v) (((uintptr_t)(kind) << PK_SHIFT) | (uintptr_t)(v))
 
@@ -69,12 +69,11 @@ uint32_t snapshot_layout_mark(void)
         return mark;
     FOLD(FORMAT);
     FOLD(sizeof(void *));
-    FOLD(sizeof(GameState)); FOLD(sizeof(Actor)); FOLD(sizeof(Task)); FOLD(sizeof(VramQueueEntry)); FOLD(sizeof(View));
+    FOLD(sizeof(GameState)); FOLD(sizeof(Actor)); FOLD(sizeof(Task)); FOLD(sizeof(View));
     FOLD(sizeof(Driver)); FOLD(sizeof(Channel)); FOLD(sizeof(nshvc_sprite));
     FOLD(offsetof(GameState, chain_head)); FOLD(offsetof(GameState, chain_tail)); FOLD(offsetof(GameState, free_pool));
     FOLD(offsetof(GameState, free_pool_b)); FOLD(offsetof(GameState, draw_list)); FOLD(offsetof(GameState, actors));
-    FOLD(offsetof(GameState, vram_queue)); FOLD(offsetof(Actor, next)); FOLD(offsetof(Actor, code));
-    FOLD(offsetof(VramQueueEntry, from));
+    FOLD(offsetof(Actor, next)); FOLD(offsetof(Actor, code));
     h = between_layout(h);
     for (unsigned i = 0; i < runahead_keep_count(); i++) {
         runahead_keep_at(i, &name, &p, &bytes);
@@ -144,22 +143,6 @@ static int encode_flat(void)
         c = id ? PK(PK_CODE, id) : PK_NULL;
         memcpy(&flat.actors[i].code, &c, sizeof c);
     }
-    for (unsigned i = 0; i < VRAM_QUEUE_SIZE; i++) {
-        uint32_t off;
-        const uint8_t *from = g.vram_queue[i].from;
-
-        if (!from)
-            c = PK_NULL;
-        else if (encode_g(from, &c))
-            ;
-        else if (data_cart_offset(from, &off))
-            c = PK(PK_CART, off);
-        else {
-            fprintf(stderr, "snapshot: VRAM queue entry %u reads from %p, in neither the game state nor the cartridge\n", i, (const void *)from);
-            return 0;
-        }
-        memcpy(&flat.vram_queue[i].from, &c, sizeof c);
-    }
     return 1;
 }
 
@@ -200,20 +183,6 @@ static int decode_flat(void)
             flat.actors[i].code = actor_code_of((uint32_t)(c & 0xFFFFFFFFu), &known);
             if (!known)
                 return 0;
-        } else {
-            return 0;
-        }
-    }
-    for (unsigned i = 0; i < VRAM_QUEUE_SIZE; i++) {
-        uintptr_t c;
-
-        memcpy(&c, &flat.vram_queue[i].from, sizeof c);
-        if (c == PK_NULL) {
-            flat.vram_queue[i].from = NULL;
-        } else if ((c >> PK_SHIFT) == PK_G && (c & (((uintptr_t)1 << PK_SHIFT) - 1)) < sizeof g) {
-            flat.vram_queue[i].from = (const uint8_t *)&g + (c & (((uintptr_t)1 << PK_SHIFT) - 1));
-        } else if ((c >> PK_SHIFT) == PK_CART && data_cart_ptr((uint32_t)(c & (((uintptr_t)1 << PK_SHIFT) - 1)))) {
-            flat.vram_queue[i].from = data_cart_ptr((uint32_t)(c & (((uintptr_t)1 << PK_SHIFT) - 1)));
         } else {
             return 0;
         }

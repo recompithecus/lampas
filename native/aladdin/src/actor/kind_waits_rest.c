@@ -11,41 +11,8 @@
 #include "actor/kinds_c.h"
 #include "video/view.h"
 
-/* ---- the views of the kinds' own bytes these routines read ---- */
-
-typedef struct {                /* kind $2B */
-    uint8_t before[OWN_4E];
-    uint8_t stays;              /* +$4E: nonzero: never ended out of range */
-    uint8_t unused4f;
-    uint8_t unused4a;
-    uint8_t cleared;            /* +$4B: cleared while bit 4 of its +$07 is set */
-} Kind2BWaitOwn;
-
-typedef struct {                /* kind $2C */
-    uint8_t before[OWN_43];
-    uint8_t frames;             /* +$43: frames to its next sound */
-    uint8_t sounds;             /* +$44: nonzero: sound $40 every 6 frames */
-} Kind2CWaitOwn;
-
-typedef struct {                /* kind $41 */
-    uint8_t before[OWN_42];
-    uint8_t active;             /* +$42: nonzero: it turns shots back and Aladdin can stand on it */
-    uint8_t frames;             /* +$43: frames before he can stand on it again */
-    uint8_t unused44[OWN_48 - OWN_44];
-    uint8_t x_limit[2];         /* +$48-$49: the x its side is judged by */
-    uint8_t unused4c[OWN_4A - OWN_4C];
-    uint8_t y_limit[2];         /* +$4A-$4B: below this y it may end */
-} Kind41WaitOwn;
-
-typedef struct {                /* kind $50 */
-    uint8_t before[OWN_45];
-    uint8_t downed;             /* +$45: counted up each time a shot downs it facing right */
-} Kind50WaitOwn;
-
-#define VIEW(type, a) ((type *)(a)->own.bytes)
-#define WORD(b) ((uint16_t)((b)[0] | (b)[1] << 8))
-
-_Static_assert(sizeof(Kind41WaitOwn) <= OWN_BYTES && sizeof(Kind2BWaitOwn) <= OWN_BYTES, "a view fits the own bytes");
+/* the kinds' own bytes these routines read are their views (kind_own.h):
+   own.k2b and own.k2b_faller, own.k2c, own.k41, own.k50 */
 
 /* the y pixels of a 16.8 place, moved by `by` */
 static uint32_t y_moved(uint32_t y, int by) { return with_pixels(y, (uint16_t)(pixels(y) + by)); }
@@ -106,8 +73,8 @@ int Kind2BWait(Actor *a)
     (void)ActorHurtsPlayerOnTouch(a);
     (void)ActorDownedByShot(a);
     if (a->spawn_byte & 0x10)
-        VIEW(Kind2BWaitOwn, a)->cleared = 0;
-    if (VIEW(Kind2BWaitOwn, a)->stays)
+        a->own.k2b_faller.landed = 0;
+    if (a->own.k2b.stays)
         return ACTOR_GOES_ON;
     return ActorEndOutOfRange(a, 0x08);
 }
@@ -119,7 +86,7 @@ int Kind2BWait(Actor *a)
  */
 int Kind2CWait(Actor *a)
 {
-    Kind2CWaitOwn *o = VIEW(Kind2CWaitOwn, a);
+    Kind2COwn *o = &a->own.k2c;
 
     AnimStep(a);
     if (o->sounds && !--o->frames) {
@@ -143,7 +110,7 @@ int Kind2CWait(Actor *a)
  */
 int Kind41Wait(Actor *a)
 {
-    Kind41WaitOwn *o = VIEW(Kind41WaitOwn, a);
+    Kind41Own *o = &a->own.k41;
     uint16_t y;
 
     if (!o->active) {
@@ -172,7 +139,7 @@ int Kind41Wait(Actor *a)
     y = pixels(a->y);
     if (y >= 0x02F0)
         return ActorEndPlaced(a);
-    if (y < WORD(o->y_limit) && (pixels(a->x) >= WORD(o->x_limit)) == a->facing)
+    if (y < o->y_limit && (pixels(a->x) >= o->x_limit) == a->facing)
         return ACTOR_GOES_ON;
     return ActorEndOutOfRange(a, 0x00);
 }
@@ -188,7 +155,7 @@ int Kind50Wait(Actor *a)
     AnimStep(a);
     (void)ActorStompOrHurt16(a);
     if (ActorDownedByShot(a) != NULL && !(a->facing & 0x80))
-        VIEW(Kind50WaitOwn, a)->downed++;
+        a->own.k50.downed++;
     return ActorEndOutOfRange(a, 0x00);
 }
 

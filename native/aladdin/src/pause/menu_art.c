@@ -75,8 +75,8 @@ void menu_art_start(void)
     ready = 1;
     u = unpack_set(FONT_SET);
     memset(font, 0, sizeof font);
-    if (u.packed.groups * 8u <= FONT_BYTES)
-        unpack_graphics(u.packed, font);
+    if (u.graphics.length <= FONT_BYTES)
+        memcpy(font, u.graphics.bytes, u.graphics.length);
     for (p = 0; p < 4; p++)
         for (v = 0; v < 4; v++)
             colour[p][v] = v ? rgb(palette_load_colour(PALETTE_SET, (uint16_t)(p * 4 + v))) : 0;

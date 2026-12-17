@@ -9,8 +9,7 @@
 #include "video/slot_gfx.h"
 #include "video/video.h"
 
-#define FADE OWN_40             /* the fade's step: -$20 up to 8 */
-#define TOP OWN_42              /* a $07 figure: the y it rises to (word) */
+/* its own bytes: own.ka7 (fade, top) */
 
 enum {
     CUE = ACTOR_RESUME_OWN,     /* a $07 figure: until the boss is beaten (g.boss_beaten) */
@@ -40,7 +39,7 @@ static int place_and_fade(Actor *a)
     }
     a->flags = 0x20;
     PaletteSave((uint16_t)look_palette_number(a->look), 1);
-    a->own.bytes[FADE] = 0xE0;
+    a->own.ka7.fade = 0xE0;
     PaletteFadeStep((int8_t)0xE0, 1);
     g.blend_use_sub = 1;
     g.blend_layers = 0x12;
@@ -88,9 +87,9 @@ int KindA7Start(Actor *a)
     case FADE_UP: {
         uint8_t v07 = a->spawn_byte;
 
-        a->own.bytes[FADE]++;
-        PaletteFadeStep((int8_t)a->own.bytes[FADE], 1);
-        if (a->own.bytes[FADE] != 0x08)
+        a->own.ka7.fade++;
+        PaletteFadeStep((int8_t)a->own.ka7.fade, 1);
+        if (a->own.ka7.fade != 0x08)
             return v07 ? 4 : 6;
         g.blend_prevent = 3;
         g.blend_use_sub = 0;
@@ -106,13 +105,12 @@ int KindA7Start(Actor *a)
         a->resume = RISE_SECOND;
         return 0x98;
     case RISE_SECOND:
-        a->own.bytes[TOP] = (uint8_t)(pixels(a->y) - 0x40);
-        a->own.bytes[TOP + 1] = (uint8_t)((uint16_t)(pixels(a->y) - 0x40) >> 8);
+        a->own.ka7.top = (uint16_t)(pixels(a->y) - 0x40);
         a->resume = RISE;
         return 1;
     case RISE:
         a->y = wrap24(a->y - 0x80);
-        if (pixels(a->y) >= (uint16_t)(a->own.bytes[TOP] | a->own.bytes[TOP + 1] << 8))
+        if (pixels(a->y) >= a->own.ka7.top)
             return 1;
         a->resume = STAY_SECOND;
         return 1;

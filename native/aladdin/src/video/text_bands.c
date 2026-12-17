@@ -1,15 +1,16 @@
 /*
  * text_bands.c: a screen of text shown band by band (the ending's text): a
  * page of lines written to the text tilemap, and the bands' window bytes
- * handed to the per-line channel 5 a frame at a time.
+ * handed to the per-line effect LINES_TEXT_BANDS (place 5) a frame at a
+ * time.
  */
 #include "data/video_tables.h"
 #include "system/state.h"
 #include "system/task.h"
 #include "video/video.h"
+#include "video/video_internal.h"
 #include "video/video_tasks.h"
 
-#define TEXT_BANDS_CHANNEL 5
 #define BAND_PAIRS 4                /* the bands are set two at a time, over 4 steps */
 #define BAND_STEP_FRAMES 4
 #define BAND_SHOWN 0x00             /* a band's window byte: shown */
@@ -18,20 +19,32 @@
 
 /*
  * @routine 82:B270 TextBandsCommit
- * WHAT IT DOES: Hands the 16 window bytes of the text bands to channel 5,
- * through whichever of its two buffers is not in use.
- * HOW: By bit 0 of the task's flip: clear, the bytes go to the first buffer
- * and the channel's table is the one pointing at it (its rows $80:CEEF);
- * set, to the second and $80:CF3B. The flip steps up.
+ * WHAT IT DOES: Hands the text bands' window bytes to the picture: each
+ * line's BG3 and BG4 window use, from the band the line is in.
+ * HOW: The line's band from the cartridge's table ($80:CEEF, decoded in
+ * data/video_tables.c); the band's byte, BG3's use its low nibble and BG4's
+ * its high, as the engine's bits (their logic is added as the picture is
+ * drawn). (The original copied the bytes to the spare of two buffers and
+ * pointed channel 5 at the table over it, $80:CEEF or $80:CF3B, by a flip.)
  */
-void TextBandsCommit(Task *t)
+void TextBandsCommit(void)
 {
-    unsigned buffer = t->own.text_bands.flip & 1;
+    const uint8_t *band = text_band_of_line();
 
-    for (unsigned i = 0; i < sizeof g.text_bands; i++)
-        g.text_band_values[16 * buffer + i] = g.text_bands[i];
-    g.line_channel[TEXT_BANDS_CHANNEL].cart = text_band_table(buffer);
-    t->own.text_bands.flip++;
+    for (unsigned i = 0; i < PICTURE_LINES; i++) {
+        uint8_t v = g.text_bands[band[i]];
+
+        g.text_band_use[0][i] = video_window_use(v & 0x0F, 0);
+        g.text_band_use[1][i] = video_window_use(v >> 4, 0);
+    }
+}
+
+/* the text bands set up in their place (5) as they are, and shown */
+void TextBandsShow(void)
+{
+    line_effect_set(LINES_PLACE_TEXT_BANDS, LINES_TEXT_BANDS);
+    TextBandsCommit();
+    line_effect_show(LINES_PLACE_TEXT_BANDS);
 }
 
 /*
@@ -54,7 +67,7 @@ void TextPageDraw(DataRef page, DataRef *places)
 
         for (unsigned i = 0; i < n; i++, word++)
             if (word < 32 * 32)
-                g.text_map[word] = (uint16_t)(l.chars[i] | l.attribute << 8);
+                g.text_map[word] = text_cell((uint16_t)(l.chars[i] | l.attribute << 8));
     } while (--lines & 0xFF);
     g.text_map_upload++;
 }
@@ -64,7 +77,7 @@ static TaskRun band_pair(Task *t, uint8_t value)
 {
     g.text_bands[text_band_row_a(t->own.text_bands.step)] = value;
     g.text_bands[text_band_row_b(t->own.text_bands.step)] = value;
-    TextBandsCommit(t);
+    TextBandsCommit();
     return task_wait(t, BAND_STEP_FRAMES);
 }
 

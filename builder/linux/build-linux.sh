@@ -44,8 +44,10 @@ for A in amd64 arm64; do
     ${T}strip -o "$O/aladdin" "$D/aladdin"
     cp "$D/icon.png" "$D/icon.argb" "$O/"
     echo "built game-linux-$A"
-    ${T}gcc --sysroot="$SYS" $CFLAGS $LDFLAGS -O2 -Wall -Wextra -DRB_VERSION="\"$VERSION\"" -I"$WORK/src/builder/src/core" -I"$WORK/gen" \
-        "$WORK"/src/builder/src/core/*.c "$WORK/src/builder/src/linux/main.c" -ldl -lpthread -s \
+    G=$WORK/src/native/aladdin
+    CONVERT="$(ls "$G"/tools/convert/*.c | grep -v '/main\.c$') $G/src/data/store.c $G/src/data/pool.c"
+    ${T}gcc --sysroot="$SYS" $CFLAGS $LDFLAGS -O2 -Wall -Wextra -DRB_VERSION="\"$VERSION\"" -I"$WORK/src/builder/src/core" -I"$WORK/gen" -I"$G/src" -I"$G/tools/convert" \
+        "$WORK"/src/builder/src/core/*.c $CONVERT "$WORK/src/builder/src/linux/main.c" -ldl -lpthread -s \
         -o "$O/AladdinBuilder"
     echo "built builder-linux-$A"
     # the newest glibc each needs: 2.35 or older, so Linux from 2022 on runs them

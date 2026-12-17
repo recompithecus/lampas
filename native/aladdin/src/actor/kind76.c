@@ -9,12 +9,7 @@
 #include "video/video.h"
 
 /* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t fade;               /* +$40: the fade's step, 0 down to -$1F */
-} K76Own;
-
-static inline K76Own *k76(Actor *a) { return (K76Own *)a->own.bytes; }
+static inline Kind76Own *k76(Actor *a) { return &a->own.k76; }
 
 enum { POSE_1 = ACTOR_RESUME_OWN, FADE_START, FADE };
 
@@ -37,7 +32,7 @@ enum { POSE_1 = ACTOR_RESUME_OWN, FADE_START, FADE };
  */
 int Kind76Start(Actor *a)
 {
-    K76Own *k = k76(a);
+    Kind76Own *k = k76(a);
 
     switch (a->resume) {
     case ACTOR_START:

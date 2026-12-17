@@ -18,20 +18,9 @@
 #define K2C_TOP_X 0x04          /* the horizontal speed's middle byte it stops speeding up at */
 #define K2C_RIDER_Y 0x1A        /* Aladdin's y below it while it carries him */
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t end_x[2];           /* +$40-$41: the x pixels where the ride ends */
-    uint8_t unused42;
-    uint8_t frames;             /* +$43: frames to its wait's next sound, from 6 */
-    uint8_t sounds;             /* +$44: nonzero while it carries him: its wait's sound */
-} Kind2COwn;
+static Kind2COwn *own(Actor *a) { return &a->own.k2c; }
 
-_Static_assert(sizeof(Kind2COwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind2COwn *own(Actor *a) { return (Kind2COwn *)a->own.bytes; }
-
-static uint16_t end_x(Actor *a) { return (uint16_t)(own(a)->end_x[0] | own(a)->end_x[1] << 8); }
+static uint16_t end_x(Actor *a) { return own(a)->end_x; }
 
 enum {
     WAIT_FOR_HIM = ACTOR_RESUME_OWN,    /* each frame until he is in its zone */
@@ -66,8 +55,7 @@ static int start(Actor *a)
 {
     uint16_t x = a->spawn_byte ? K2C_END_FAR : K2C_END_NEAR;
 
-    own(a)->end_x[0] = (uint8_t)x;
-    own(a)->end_x[1] = (uint8_t)(x >> 8);
+    own(a)->end_x = x;
     a->anim_flags |= 0x02;
     a->flags |= 0x90;
     AnimStart(a, 0);

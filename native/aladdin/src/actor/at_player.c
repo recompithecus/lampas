@@ -5,9 +5,6 @@
 #include "actor/actor_own.h"
 #include "data/kinds_b_tables.h"
 
-/* its own byte +$11 (set to $FF at its start) */
-#define K12_11 OWN_11
-
 enum { KEEP = ACTOR_RESUME_OWN };
 
 /*
@@ -40,7 +37,7 @@ int Kind12AtPlayer(Actor *a)
         return ActorEnd(a);
     if (a->resume == ACTOR_START) {
         ActorAtPlayer(a);
-        a->own.bytes[K12_11] = 0xFF;
+        a->own.head.health = 0xFF;      /* +$11 */
         a->facing = g.actors[0].flip;
         a->flip = g.actors[0].flip;
         ActorAtPlayer(a);

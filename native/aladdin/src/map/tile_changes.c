@@ -57,7 +57,7 @@ uint16_t MapTileAddress(uint16_t x, uint16_t y)
  * here; it wrote only the changes inside the ring's drawn area, as quarters
  * queued for the NMI (bottom right first), and asked for the NMI's write
  * when any were queued: the map is whole, so each change is written (the
- * word queue it used, g.vram_words, is no longer written here).
+ * word queue it used, $0619, is not kept).
  */
 void TileChangesApply(void)
 {

@@ -8,20 +8,8 @@
 #include "actor/kinds_e.h"
 #include "data/kinds_e_tables.h"
 
-/* its own bytes: +$40-$45 */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of this leg or rest */
-    uint8_t leg;                /* +$41: frames of its first leg (a half leg); the others are twice */
-    uint8_t copier;             /* +$42: frames to the copier test (counted by nothing that reads it here) */
-    uint8_t carries;            /* +$43: nonzero: Aladdin rides it this frame (ActorTestCarries) */
-    int8_t lift;                /* +$44: ActorLiftPlayerStep's step: 0 none, positive hung from, negative let go */
-    uint8_t pose;               /* +$45: its animation: 0, 1 ridden, 3 the variant, 4/5 hung from, $FF Aladdin dead */
-} Kind58Own;
-
-_Static_assert(sizeof(Kind58Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static inline Kind58Own *own(Actor *a) { return (Kind58Own *)a->own.bytes; }
+/* its own bytes: own.k58 (kind_own.h), and own.carry for the carry */
+static inline Kind58Own *own(Actor *a) { return &a->own.k58; }
 
 #define VIEW_X_AT_END 0x07D0    /* in level 8, the view's left edge from which it ends for good */
 
@@ -57,15 +45,15 @@ static void pose(Actor *a)
             AnimStart(a, 0x02);
             return;
         }
-        if (o->carries)
+        if (a->own.carry.rides)
             to = 0x01;
-        else if (o->lift > 0)
+        else if (a->own.carry.lift > 0)
             to = (uint8_t)(g.actors[0].flip + 4);
         else
             return;
         break;
     case 1:
-        if (o->carries) {
+        if (a->own.carry.rides) {
             o->copier = 0x20;
             return;
         }
@@ -76,7 +64,7 @@ static void pose(Actor *a)
         AnimStart(a, 0x02);
         return;
     default:
-        if (o->lift)
+        if (a->own.carry.lift)
             return;
         to = 0x00;
         break;
@@ -116,8 +104,8 @@ int Kind58Start(Actor *a)
         a->flags |= 0x90;
         a->redraw = 0xFF;
         a->flip = 0;
-        o->carries = 0;
-        o->lift = 0;
+        a->own.carry.rides = 0;
+        a->own.carry.lift = 0;
         if (a->spawn_byte & 0x10) {
             a->spawn_byte &= 0x0F;
             o->pose = 3;
@@ -180,11 +168,10 @@ int Kind58Wait(Actor *a)
 
     AnimStep(a);
     a->y = with_pixels(a->y, (uint16_t)(y - 8));
-    a->own.bytes[OWN_4C] = 0x2C;
+    a->own.carry.box = 0x2C;
     ActorTestCarries(a, 0x00);
     a->y = with_pixels(a->y, y);
-    a->own.bytes[OWN_4A] = (uint8_t)y;
-    a->own.bytes[OWN_4B] = (uint8_t)(y >> 8);
+    a->own.carry.kept_y = y;
     ActorLiftPlayerStep(a, 0x01);
     if (g.level == 8 && pixels(g.layers[0].scroll_x) >= VIEW_X_AT_END) {
         if (a->flags & 0x40)

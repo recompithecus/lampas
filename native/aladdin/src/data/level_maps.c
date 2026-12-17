@@ -1,90 +1,60 @@
 /*
- * level_maps.c: the level maps (a shared format, data.h).
- *
- * LevelMapBuild's table at $80:E3DC: per level a word, its header's offset
- * from $E3DC. A header: the screen count, the banks of the block lists, the
- * block tiles and the metatiles, the layers byte (to both screens), then a
- * screen number a screen. A screen's block list is at $8000 + its number *
- * $80 in the block lists' bank; a block word indexes 4 map words at $8000 +
- * the word in the tiles' bank. The layouts' table at $80:E460: per level a
- * word, its entry's offset from $E460: the main layout's offset, then the
- * second's (0: none), each a width less one, a height less one, then the
- * screens row by row. Every sum is the original's, in 16 bits.
+ * level_maps.c: the level maps (a shared format, data.h): each level's screens, their block lists and block tiles (in
+ * the pool, shared by the levels that use the same ones) and its layouts. A level past them holds nothing.
  */
 #include "data/data.h"
-#include "data/data_internal.h"
+#include "data/pool.h"
+#include "data/store.h"
 
-#define MAPS_BANK 0x80
-#define MAPS_ADDR 0xE3DC
-#define LAYOUTS_ADDR 0xE460
+#define SCREENS 256             /* the screen numbers a level's list holds */
+#define LIST_BYTES 132          /* a screen's block list as the original copies it: 64 block words and 4 bytes */
+#define LIST_SPACING 128        /* a screen's list starts that far after the one before */
+#define LAYOUTS 2
 
-static uint8_t m8(uint16_t a) { return cart8(cart_offset(MAPS_BANK, a)); }
-static uint16_t m16(uint16_t a) { return cart16(cart_offset(MAPS_BANK, a)); }
+typedef struct Layout {
+    uint32_t columns, rows;
+    uint32_t screens;           /* columns * rows screen numbers in the pool, row by row */
+} Layout;
 
-static uint16_t header(uint16_t level)
-{
-    return (uint16_t)(MAPS_ADDR + m16((uint16_t)(MAPS_ADDR + 2u * level)));
-}
+typedef struct LevelMap {
+    uint32_t screens;           /* built (0 in the count byte: 256) */
+    uint8_t layers;
+    uint8_t screen[SCREENS];    /* the i'th screen built */
+    uint32_t lists, tiles;      /* its block lists' and block tiles' places in the pool */
+    DataRef metatiles;
+    uint32_t layout_count;
+    Layout layout[LAYOUTS];
+} LevelMap;
 
-unsigned level_map_screens(uint16_t level)
-{
-    unsigned n = m8(header(level));
+static LevelMap maps[LEVEL_MAPS];
 
-    return n ? n : 256;
-}
+void level_maps_store(Store *s) { STORE(s, maps); }
 
-uint8_t level_map_layers(uint16_t level) { return m8((uint16_t)(header(level) + 4)); }
-uint8_t level_map_screen(uint16_t level, unsigned i) { return m8((uint16_t)(header(level) + 5 + i)); }
+static const LevelMap *map_of(uint16_t level) { return &maps[level % LEVEL_MAPS]; }
+
+unsigned level_map_screens(uint16_t level) { return map_of(level)->screens; }
+uint8_t level_map_layers(uint16_t level) { return map_of(level)->layers; }
+uint8_t level_map_screen(uint16_t level, unsigned i) { return map_of(level)->screen[i % SCREENS]; }
 
 uint8_t level_screen_list_byte(uint16_t level, uint8_t screen, unsigned i)
 {
-    uint8_t bank = m8((uint16_t)(header(level) + 1));
-
-    return cart8(cart_offset(bank, (uint16_t)(0x8000u + ((unsigned)screen << 7) + i)));
+    return pool8(map_of(level)->lists + (uint32_t)screen * LIST_SPACING + i);
 }
 
 uint16_t level_block_tile(uint16_t level, uint16_t block, unsigned k)
 {
-    uint8_t bank = m8((uint16_t)(header(level) + 2));
-
-    return cart16(cart_offset(bank, (uint16_t)(0x8000u + block + 2u * k)));
+    return pool16(map_of(level)->tiles + (uint32_t)block + 2u * k);
 }
 
-DataRef level_metatiles(uint16_t level)
-{
-    DataRef r;
+DataRef level_metatiles(uint16_t level) { return map_of(level)->metatiles; }
 
-    r.at = cart_offset(m8((uint16_t)(header(level) + 3)), 0x8000);
-    return r;
-}
-
-static uint16_t layout_entry(uint16_t level)
-{
-    return m16((uint16_t)(LAYOUTS_ADDR + 2u * level));
-}
-
-static uint16_t layout_at(uint16_t level, unsigned layout)
-{
-    return m16((uint16_t)(LAYOUTS_ADDR + layout_entry(level) + 2u * layout));
-}
-
-unsigned level_map_layout_count(uint16_t level) { return layout_at(level, 1) ? 2 : 1; }
-
-/* ScreenMapLayout counts each down past 0 (DEC, BPL): a byte below $80
-   gives it plus one, $80 and up one */
-static unsigned counted(uint8_t n) { return n < 0x80 ? n + 1u : 1u; }
-
-unsigned level_map_layout_columns(uint16_t level, unsigned layout)
-{
-    return counted(m8((uint16_t)(LAYOUTS_ADDR + layout_at(level, layout))));
-}
-
-unsigned level_map_layout_rows(uint16_t level, unsigned layout)
-{
-    return counted(m8((uint16_t)(LAYOUTS_ADDR + layout_at(level, layout) + 1)));
-}
+unsigned level_map_layout_count(uint16_t level) { return map_of(level)->layout_count; }
+unsigned level_map_layout_columns(uint16_t level, unsigned layout) { return map_of(level)->layout[layout % LAYOUTS].columns; }
+unsigned level_map_layout_rows(uint16_t level, unsigned layout) { return map_of(level)->layout[layout % LAYOUTS].rows; }
 
 uint8_t level_map_layout_screen(uint16_t level, unsigned layout, unsigned i)
 {
-    return m8((uint16_t)(LAYOUTS_ADDR + layout_at(level, layout) + 2 + i));
+    const Layout *y = &map_of(level)->layout[layout % LAYOUTS];
+
+    return i < y->columns * y->rows ? pool8(y->screens + i) : 0;
 }

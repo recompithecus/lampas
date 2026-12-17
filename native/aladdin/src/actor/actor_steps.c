@@ -16,7 +16,7 @@ void ActorFlagOnce(Actor *a)
 {
     uint8_t mask = (uint8_t)(1u << (a->spawn_byte & 0x07));
 
-    a->own.bytes[OWN_41] = mask;
+    a->own.flag.mask = mask;
     if (g.level_flags & mask)
         g.level_flags |= mask;
     else
@@ -31,7 +31,7 @@ void ActorFlagOnce(Actor *a)
  */
 void ActorYByFrame(Actor *a)
 {
-    if (a->frame != a->own.bytes[OWN_49])
+    if (a->frame != a->own.frame_kept.frame)
         a->y = with_pixels(a->y, (uint16_t)(pixels(a->y) + frame_y_step_83(a->frame)));
-    a->own.bytes[OWN_49] = a->frame;
+    a->own.frame_kept.frame = a->frame;
 }

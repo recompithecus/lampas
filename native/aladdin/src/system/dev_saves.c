@@ -16,31 +16,41 @@
 #include "system/state.h"
 #include "system/system.h"
 
-static int parse(const char *name, uint64_t *at, int *slot)
-{
-    const char *v = getenv(name);
-    char *end;
+/* a setting U[,SLOT], read once (DevSaves runs every update): 1 when it is set */
+typedef struct DevAt { int known, on, slot; uint64_t at; } DevAt;
 
-    if (!v || !*v)
-        return 0;
-    *at = strtoull(v, &end, 0);
-    *slot = *end == ',' ? atoi(end + 1) : 0;
-    return 1;
+static int parse(const char *name, DevAt *d, uint64_t *at, int *slot)
+{
+    if (!d->known) {
+        const char *v = getenv(name);
+        char *end;
+
+        d->known = 1;
+        if (v && *v) {
+            d->on = 1;
+            d->at = strtoull(v, &end, 0);
+            d->slot = *end == ',' ? atoi(end + 1) : 0;
+        }
+    }
+    *at = d->at;
+    *slot = d->slot;
+    return d->on;
 }
 
 /* in update, where the pause menu's update stands: 1 when a load ended the update */
 int DevSaves(uint64_t u)
 {
+    static DevAt save_at, load_at;
     uint64_t at;
     int slot;
 
-    if (parse("ALADDIN_DEV_SAVE_AT", &at, &slot) && u == at) {
+    if (parse("ALADDIN_DEV_SAVE_AT", &save_at, &at, &slot) && u == at) {
         static SaveCapture cap;
 
         saves_capture(&cap);
         fprintf(stderr, "dev_saves: update %llu saved to slot %d: %s\n", (unsigned long long)u, slot, saves_write(slot, &cap) ? "written" : "FAILED");
     }
-    if (parse("ALADDIN_DEV_LOAD_AT", &at, &slot) && u == at) {
+    if (parse("ALADDIN_DEV_LOAD_AT", &load_at, &at, &slot) && u == at) {
         uint32_t keep = g.actors[0].x;
         int ok = saves_load(slot);
 

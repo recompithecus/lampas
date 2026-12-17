@@ -13,10 +13,10 @@
 #define MENU_BLINK_SHOWN 0x20       /* frames a line is shown before it blinks off */
 #define TITLE_IDLE_LEAST 0x04EC     /* frames the title waits idle, at least, after a move */
 #define SOUND_MENU_MOVE 0x0C
-#define BLANK_TILE 0x0020           /* the text layer's blank tile word */
+#define BLANK_CELL ((TextCell){ .tile = 0x20 })    /* the text layer's blank */
 #define LAYOUT_BLANKED 0x80         /* a layout number with this bit blanks its text */
 
-#define LINE_ATTR 0x2400            /* the menu words' tile attributes: palette 1 (the tile is the letter's character code) */
+#define LINE_PALETTE 1              /* the menu words' palette, their cells in front (the tile is the letter's character code) */
 #define SAVED_GAMES_AT (20 * 32 + 10)   /* the text map word of the second line's first letter: row 20, column 10; its words two tiles apart so that its twelve tiles centre on the screen's middle like the first and third lines */
 #define LEVEL_SELECT_AT (22 * 32 + 10)  /* the third line's: row 22, column 10 */
 
@@ -34,7 +34,7 @@ void MenuMarkErase(uint16_t place)
     unsigned i;
 
     for (i = 0; i < MENU_MARK_CELLS; i++)
-        g.text_map[place + menu_mark_cells[i]] = BLANK_TILE;
+        g.text_map[place + menu_mark_cells[i]] = BLANK_CELL;
 }
 
 /* The two lines the native game puts in place of the original's PASS WORD and OPTIONS (docs/aladdin/native/DEPARTURES.md),
@@ -42,7 +42,8 @@ void MenuMarkErase(uint16_t place)
 static void line_words(unsigned at, const char *text, int blanked)
 {
     for (unsigned i = 0; text[i]; i++)
-        g.text_map[at + i] = blanked ? BLANK_TILE : (uint16_t)(LINE_ATTR | (uint8_t)text[i]);
+        g.text_map[at + i] = blanked ? BLANK_CELL
+                                     : (TextCell){ .tile = (uint8_t)text[i], .palette = LINE_PALETTE, .priority = 1 };
     g.text_map_upload++;
 }
 

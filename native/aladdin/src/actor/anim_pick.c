@@ -21,10 +21,10 @@ void ActorAnimChange(Actor *a, uint8_t anim)
 
 /*
  * @routine 84:8A48 ActorAnimBy40
- * WHAT IT DOES: Starts the animation the actor's own +$40 picks from a byte
- * table.
+ * WHAT IT DOES: Starts the animation the chain piece's number (+$40)
+ * picks from a byte table.
  */
 void ActorAnimBy40(Actor *a)
 {
-    AnimStart(a, anim_by_40(a->own.bytes[OWN_40]));
+    AnimStart(a, anim_by_40(a->own.chain.number));
 }

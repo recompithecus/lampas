@@ -16,7 +16,7 @@
  * ($7F:E500-$7F:EAFF) cleared; each placement's kind marked, its extra
  * palette slots noted, and (the first time) its palette byte by the
  * placement's variant (bits 5-6); then each marked kind's graphics unpacked
- * one after another from $7000 of the unpack buffer.
+ * one after another from the tables' place $7000.
  */
 void LevelActorGraphicsLoad(void)
 {
@@ -24,7 +24,7 @@ void LevelActorGraphicsLoad(void)
     unsigned n = placement_count(level);
 
     AnimSetsFill(0);
-    memset(g.kind_gfx_at, 0, sizeof g.kind_gfx_at);
+    memset(g.kind_gfx_set, 0, sizeof g.kind_gfx_set);
     memset(g.kind_look, 0, sizeof g.kind_look);
     memset(g.kind_extra_slots, 0, sizeof g.kind_extra_slots);
     memset(g.kind_palette, 0, sizeof g.kind_palette);
