@@ -19,8 +19,6 @@
 #include "actor/kinds_d.h"
 #include "video/view.h"
 
-#define COUNT G_LANDING         /* +$42: frames left of a run or a walk */
-#define LEAPS G_SHOWN           /* +$49: counted up as the running figure rears to leap */
 #define FALL_MAX 0x0580         /* the fastest it falls (A5:EAB3 ActorFlyFallCapped) */
 #define MARK_X 0x0F68           /* the walk-off figure's mark */
 
@@ -60,7 +58,7 @@ static int hop_begin(Actor *a)
     ActorSpeedYFromA5(a, 0x06);
     ActorSpeedXFromA5(a, 0x0C);
     AnimStart(a, 1);
-    a->own.bytes[COUNT] = 0x30;
+    a->own.guard.frames = 0x30;
     a->resume = G_HP_RUN;
     return 1;
 }
@@ -127,7 +125,7 @@ static int scene_wait_begin(Actor *a, int next)
  */
 static int scene_walk_out(Actor *a)
 {
-    a->own.bytes[OWN_41]++;
+    a->own.guard.moving++;
     return scene_wait_begin(a, G_SW_AHEAD1);
 }
 
@@ -139,8 +137,8 @@ static int scene_walk_out(Actor *a)
 static int scene_end(Actor *a)
 {
     a->anim_flags = (uint8_t)((a->anim_flags & 0x03) | 0x01);
-    a->own.bytes[OWN_41] = 0;
-    a->own.bytes[G_STATE] = 0;
+    a->own.guard.moving = 0;
+    a->own.guard.state = 0;
     return guard_stop(a);
 }
 
@@ -154,10 +152,10 @@ static int scene_end(Actor *a)
 static int scene_charge(Actor *a)
 {
     a->anim_flags |= 0x03;
-    a->own.bytes[OWN_41]++;
+    a->own.guard.moving++;
     AnimStart(a, 0x1B);
     a->facing = a->flip = 1;
-    a->own.bytes[COUNT] = 0xC0;
+    a->own.guard.frames = 0xC0;
     ActorMotionPreset(a, 0x88);
     a->resume = G_SC_MOVE;
     return 1;
@@ -170,7 +168,7 @@ static int scene_charge(Actor *a)
  */
 static int scene_start(Actor *a)
 {
-    switch (a->own.bytes[OWN_47]) {
+    switch (a->own.guard.scene) {
     case 1:
         return scene_charge(a);
     case 2:
@@ -183,7 +181,7 @@ static int scene_start(Actor *a)
 
         /* past the table's four scenes: the original jumps where the next words point */
         if (!told++)
-            fprintf(stderr, "GuardSceneStart: scene %u (past its table) not converted\n", a->own.bytes[OWN_47]);
+            fprintf(stderr, "GuardSceneStart: scene %u (past its table) not converted\n", a->own.guard.scene);
         a->resume = G_NOT_CONVERTED;
         return 1;
     }
@@ -255,16 +253,16 @@ int GuardScene(Actor *a)
         return 0x10;
     case G_SR_BACK:
         a->facing = a->flip = 0;
-        a->own.bytes[COUNT] = 0x48;
+        a->own.guard.frames = 0x48;
         AnimStart(a, 1);
         ActorSpeedXFromA5(a, 0x0C);
         a->resume = G_SR_BACK_RUN;
         return 1;
     case G_SR_BACK_RUN:
         walk_step(a);
-        if (--a->own.bytes[COUNT])
+        if (--a->own.guard.frames)
             return 1;
-        a->own.bytes[LEAPS]++;
+        a->own.guard.leaps++;
         AnimStart(a, 0x11);
         a->resume = G_SR_REAR;
         return 0x40;
@@ -364,7 +362,7 @@ int GuardScene(Actor *a)
         return 0x7F;
 
     case G_SCENE_HOPS:
-        a->own.bytes[G_STATE] = 0x02;
+        a->own.guard.state = 0x02;
         a->facing = a->flip = 1;
         a->accel_y = 0x38;
         ActorSpeedYFromA5(a, 0x06);
@@ -378,7 +376,7 @@ int GuardScene(Actor *a)
         return hop_begin(a);
     case G_HP_RUN:
         walk_step(a);
-        if (--a->own.bytes[COUNT])
+        if (--a->own.guard.frames)
             return 1;
         AnimStart(a, 0);
         a->resume = G_HP_STAND;
@@ -527,12 +525,12 @@ int GuardScene(Actor *a)
             return 1;
         AnimStart(a, 1);
         ActorSpeedXFromA5(a, 0);
-        a->own.bytes[COUNT] = 0x40;
+        a->own.guard.frames = 0x40;
         a->resume = G_DI_WALK;
         return 1;
     case G_DI_WALK:
         ActorMoveX(a);
-        if (--a->own.bytes[COUNT])
+        if (--a->own.guard.frames)
             return 1;
         AnimStart(a, 0);
         a->resume = G_DI_WAIT_BE;
@@ -546,12 +544,12 @@ int GuardScene(Actor *a)
     case G_DI_P2:
         ActorSpeedXFromA5(a, 0x0F);
         AnimStart(a, 2);
-        a->own.bytes[COUNT] = 0x28;
+        a->own.guard.frames = 0x28;
         a->resume = G_DI_WALK2;
         return 1;
     case G_DI_WALK2:
         ActorMoveX(a);
-        if (--a->own.bytes[COUNT])
+        if (--a->own.guard.frames)
             return 1;
         ActorSpeedXFromA5(a, 0x0C);
         AnimStart(a, 1);
@@ -619,14 +617,14 @@ int GuardScene(Actor *a)
     case G_SW_FALL5:
         if (!scene_fall_done(a))
             return 1;
-        a->own.bytes[OWN_41] = 0;
-        a->own.bytes[G_STATE] = 4;
+        a->own.guard.moving = 0;
+        a->own.guard.state = 4;
         return guard_stop(a);
     case G_SCENE_START:
         return scene_start(a);
     case G_SC_MOVE:
         ActorMove(a);
-        if (--a->own.bytes[COUNT])
+        if (--a->own.guard.frames)
             return 1;
         ActorMotionPreset(a, 0x87);
         a->resume = G_SC_FLY;
@@ -642,12 +640,12 @@ int GuardScene(Actor *a)
         ActorFlyAgainst(a);
         if (a->speed_y >= 0)
             return 1;
-        a->own.bytes[COUNT] = 0;
+        a->own.guard.frames = 0;
         a->resume = G_SC_AGAINST_WAIT;
         return 1;
     case G_SC_AGAINST_WAIT:
         ActorFlyAgainst(a);
-        if (--a->own.bytes[COUNT])
+        if (--a->own.guard.frames)
             return 1;
         return scene_end(a);
     default:

@@ -18,21 +18,8 @@
 #define LOOK_NO 5
 #define HELD_FLOOR_Y 0xB0           /* the lowest the player is held at */
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t sink;               /* +$40: frames left of its sinking */
-    uint8_t unused41;
-    uint8_t watcher;            /* +$42: set: it is the watcher */
-    uint8_t unused43;
-    uint8_t taken;              /* +$44: set once Aladdin has stepped into it */
-    uint8_t anim;               /* +$45: the animation it shows */
-    uint8_t pad;                /* +$46: the pad's directions, copied each frame */
-} ContinueChoiceOwn;
-
-_Static_assert(sizeof(ContinueChoiceOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static ContinueChoiceOwn *own(Actor *a) { return (ContinueChoiceOwn *)a->own.bytes; }
+/* its own bytes (ContinueChoiceOwn, kind_own.h) */
+static ContinueChoiceOwn *own(Actor *a) { return &a->own.continue_choice; }
 
 enum {
     WAIT_FOR_HIM = ACTOR_RESUME_OWN,    /* a place: each frame until he is in its zone */
@@ -48,7 +35,7 @@ static int watch(Actor *a, uint8_t anim)
         own(a)->anim = anim;
         AnimStart(a, anim);
     }
-    own(a)->pad = (uint8_t)(g.pad1_held >> 8);
+    own(a)->pad = (uint8_t)(g.pad1_held >> 8);    /* its directions, Start, Select, Y and B: the byte the watcher keeps */
     a->resume = WATCH;
     return 1;
 }

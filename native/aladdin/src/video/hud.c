@@ -8,32 +8,32 @@
 #include "system/state.h"
 #include "video/video.h"
 
-#define HUD_TILE_BITS 0x2C00        /* the status line's palette and priority */
+#define HUD_PALETTE 3               /* the status line's; its cells in front */
 #define HEALTH_MARK_LOST 0x6A       /* a mark's top tile as health is lost; its bottom 16 on */
 #define HEALTH_MARK_GAINED 0x60     /* as health is gained */
 #define DIGIT_TILE_0 0x05           /* the digits' top tiles; bottoms OR $10 */
 #define MARKS_TOP 74                /* the health marks' row, a byte offset in the text map */
 #define ROW 64                      /* a row of the text map, in bytes */
 
-/* the text map by the original's byte offsets: a word, or a low byte alone */
-static void word_at(unsigned at, uint16_t w)
+/* the text map by the original's byte offsets: a cell, or its tile's low 8 bits alone */
+static void cell_at(unsigned at, TextCell c)
 {
     if (at / 2u < 32 * 32)
-        g.text_map[at / 2u] = w;
+        g.text_map[at / 2u] = c;
 }
 
 static void low_byte_at(unsigned at, uint8_t v)
 {
     if (at / 2u < 32 * 32)
-        g.text_map[at / 2u] = (uint16_t)((g.text_map[at / 2u] & 0xFF00) | v);
+        g.text_map[at / 2u].tile = (uint16_t)((g.text_map[at / 2u].tile & 0x300) | v);
 }
 
 static void health_mark(uint8_t n, uint8_t tile)
 {
     unsigned place = health_mark_place(n);
 
-    word_at(MARKS_TOP + place, (uint16_t)(HUD_TILE_BITS | tile));
-    word_at(MARKS_TOP + ROW + place, (uint16_t)((HUD_TILE_BITS | tile) + 0x10));
+    cell_at(MARKS_TOP + place, (TextCell){ .tile = tile, .palette = HUD_PALETTE, .priority = 1 });
+    cell_at(MARKS_TOP + ROW + place, (TextCell){ .tile = (uint16_t)(tile + 0x10), .palette = HUD_PALETTE, .priority = 1 });
     g.text_map_upload = 1;
 }
 
@@ -122,11 +122,12 @@ void HudDigitRefresh(void)
 void HudMarkRefresh(void)
 {
     static const uint16_t places[4] = { 0xAA, 0xAC, 0xEA, 0xEC };
-    static const uint16_t mark[4] = { 0x2462, 0x2463, 0x2472, 0x2473 };
+    static const uint8_t mark[4] = { 0x62, 0x63, 0x72, 0x73 };  /* its tiles, palette 1 */
 
     g.hover_shown = g.hover_on;
     for (int i = 0; i < 4; i++)
-        word_at(places[i], g.hover_on ? mark[i] : 0x2020);
+        cell_at(places[i], g.hover_on ? (TextCell){ .tile = mark[i], .palette = 1, .priority = 1 }
+                                  : (TextCell){ .tile = 0x20, .priority = 1 });
     g.text_map_upload++;
 }
 

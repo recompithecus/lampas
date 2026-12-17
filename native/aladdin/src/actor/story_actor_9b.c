@@ -10,7 +10,6 @@
 #include "actor/kinds_d.h"
 #include "system/task.h"
 
-#define FRAMES OWN_40           /* frames left of a step */
 #define STORY_SLOT 4            /* the story's text task's slot */
 #define STORY_TASK_SLOT 0       /* the ending's story task: its frames left are the original's $0076, which his flight sets */
 #define FLY_OFF_FRAMES 0x40
@@ -63,8 +62,8 @@ int Kind9BStory(Actor *a)
     case ACTOR_START:
         a->flags |= 0x10;
         a->look &= ~0x0E00u;
-        a->own.bytes[OWN_42] = 0;
-        a->own.bytes[OWN_44] = 0;
+        a->own.k9b.bobbing = 0;
+        a->own.k9b.bob_count = 0;
         switch (a->spawn_byte) {
         case 0:
             a->look |= 0x0C00;
@@ -119,13 +118,13 @@ int Kind9BStory(Actor *a)
         pose(a, 1);
         a->facing++;
         a->flip++;
-        a->own.bytes[FRAMES] = 0x20;
+        a->own.k9b.frames = 0x20;
         ActorSpeedXSet(a, 0x66);
         a->resume = P1_WALK;
         return 1;
     case P1_WALK:
         ActorMoveX(a);
-        if (--a->own.bytes[FRAMES])
+        if (--a->own.k9b.frames)
             return 1;
         a->resume = P1_C;
         return 0x20;
@@ -189,12 +188,12 @@ int Kind9BStory(Actor *a)
         if (!g.story_part1)
             return 1;
         ActorMotionPreset(a, 0x6E);
-        a->own.bytes[FRAMES] = 0x40;
+        a->own.k9b.frames = 0x40;
         a->resume = P2_FLY1;
         return 1;
     case P2_FLY1:
         fly_against_no_rise(a);
-        if (--a->own.bytes[FRAMES])
+        if (--a->own.k9b.frames)
             return 1;
         a->resume = P2_B;
         return 0x20;
@@ -225,22 +224,22 @@ int Kind9BStory(Actor *a)
         return 0x10;
     case P2_G:
         ActorSpeedYSet(a, 0x87);
-        a->own.bytes[FRAMES] = 0x50;
+        a->own.k9b.frames = 0x50;
         a->resume = P2_H;
         return 1;
     case P2_H:
         ActorMoveY(a);
-        if (--a->own.bytes[FRAMES])
+        if (--a->own.k9b.frames)
             return 1;
         pose(a, 9);
         place(a, 0x00E0, 0x0030);
         ActorMotionPreset(a, 0x6F);
-        a->own.bytes[FRAMES] = 0x60;
+        a->own.k9b.frames = 0x60;
         a->resume = P2_I;
         return 1;
     case P2_I:
         fly_against_no_rise(a);
-        if (--a->own.bytes[FRAMES])
+        if (--a->own.k9b.frames)
             return 1;
         a->resume = P2_J;
         return 0x50;
@@ -248,12 +247,12 @@ int Kind9BStory(Actor *a)
         place(a, 0x0020, 0x0030);
         a->facing = a->flip = 0;
         ActorMotionPreset(a, 0x6F);
-        a->own.bytes[FRAMES] = 0x60;
+        a->own.k9b.frames = 0x60;
         a->resume = P2_K;
         return 1;
     case P2_K:
         fly_against_no_rise(a);
-        if (--a->own.bytes[FRAMES])
+        if (--a->own.k9b.frames)
             return 1;
         a->resume = P2_L;
         return 0x30;
@@ -262,12 +261,12 @@ int Kind9BStory(Actor *a)
         pose(a, 5);
         ActorSpeedXSetAccel(a, 0x40, 0x69);
         a->facing = a->flip = 1;
-        a->own.bytes[FRAMES] = 0x20;
+        a->own.k9b.frames = 0x20;
         a->resume = P2_M;
         return 1;
     case P2_M:
         ActorMoveX(a);
-        if (--a->own.bytes[FRAMES])
+        if (--a->own.k9b.frames)
             return 1;
         a->resume = P2_N;
         return 1;
@@ -299,16 +298,16 @@ int Kind9BStory(Actor *a)
         if (!g.story_part2 || task_busy(STORY_SLOT))
             return 1;
         ActorSpeedXSet(a, 0x66);
-        a->own.bytes[OWN_44] = 0xFB;
-        a->own.bytes[OWN_42]++;
-        a->own.bytes[FRAMES] = 0x60;
+        a->own.k9b.bob_count = -5;
+        a->own.k9b.bobbing++;
+        a->own.k9b.frames = 0x60;
         a->resume = P3_B;
         return 1;
     case P3_B:
         ActorMoveX(a);
-        if (--a->own.bytes[FRAMES])
+        if (--a->own.k9b.frames)
             return 1;
-        a->own.bytes[OWN_42] = 0;
+        a->own.k9b.bobbing = 0;
         a->resume = P3_C;
         return 0x20;
     case P3_C:
@@ -333,7 +332,7 @@ int Kind9BStory(Actor *a)
  */
 static void bob_step(Actor *a)
 {
-    int8_t count = (int8_t)a->own.bytes[OWN_44];
+    int8_t count = a->own.k9b.bob_count;
 
     if (count < 0) {
         a->y = with_pixels(a->y, (uint16_t)(pixels(a->y) - 1));
@@ -341,16 +340,16 @@ static void bob_step(Actor *a)
             count = 5;
     } else if (count) {
         a->y = with_pixels(a->y, (uint16_t)(pixels(a->y) + 1));
-        if (--count == 0 && a->own.bytes[OWN_42])
+        if (--count == 0 && a->own.k9b.bobbing)
             count = -5;
     }
-    a->own.bytes[OWN_44] = (uint8_t)count;
+    a->own.k9b.bob_count = count;
 }
 
 int ActorKind9BWait(Actor *a)
 {
     AnimStep(a);
-    if (a->own.bytes[OWN_42])
+    if (a->own.k9b.bobbing)
         bob_step(a);
     return ACTOR_GOES_ON;
 }

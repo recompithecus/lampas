@@ -12,12 +12,8 @@
 /* video.c */
 nshvc_tiles video_slot_tiles(unsigned slot); /* the tile set slot 5 or more draws from (slot_gfx.h): SLOT_SET_SLOTS slots of 64 tiles a set */
 nshvc_tiles video_sprite_tiles(void);       /* the sprites' tile set (their names are its tiles 256 on) */
-uint16_t vram_step(uint8_t step_byte);      /* the address step a queue record's step byte gives */
 void video_mode7_off(void);                 /* DisplayDefaults: Mode 7's outside back to repeat, writes no longer reach it */
-void video_mode7_build(uint8_t row_flag, const uint8_t *planar, const uint8_t *map_words);   /* Mode7ScreenSetup's conversion */
-
-/* video.c: BG1's or BG2's video map (VIDEO_MAP_FRONT, VIDEO_MAP_BACK; 64 x 32) written whole from its words, row by row */
-void video_map_write(VideoMap map, const uint16_t *words);
+void video_mode7_build(const uint8_t *pixels, const uint8_t *cells);   /* Mode7ScreenSetup's picture: a byte a pixel, the plane's cells */
 
 /* line_history.c: the heights list kept (at init); level $11's BG2 given its offset table (draw_layers) */
 void line_history_init(void);
@@ -47,7 +43,7 @@ uint8_t video_window_use(uint8_t nibble, uint8_t logic);
 
 /* hud_layer.c: the text layer in a level (VIEW.md 6.2) */
 void hud_layer_init(void);                  /* from video_init */
-void hud_layer_write(unsigned x, unsigned y, unsigned n, const uint16_t *words);   /* n cells of the text map's row y from column x on */
+void hud_layer_write(unsigned x, unsigned y, unsigned n, const nshvc_map_entry *cells);   /* n cells of the text map's row y from column x on */
 void hud_layer_set(nshvc_layer *l, int32_t scroll_x);   /* BG3 `l` drawn in a level's view, its corners' lines cut */
 int32_t video_cropped_rows(void);          /* the split's dark rows cropped from the picture's top; 0 without the split */
 void video_scroll_ease(void);              /* scroll.c: the positions eased while a picture draws between updates */
@@ -65,11 +61,9 @@ void video_scroll_latch(void);              /* ScrollRegistersWrite (80:8793), f
 int32_t video_layer_x(int layer);
 int32_t video_layer_y(int layer);
 
-/* uploads.c: the NMI's other uploads */
+/* uploads.c: what goes at the frame's end besides the sprites, the layer edges and the palette */
 void VramListsUpload(void);                 /* 80:8883 */
-void VramWordsUpload(void);                 /* 80:884C */
 void TextBufferPartsUpload(void);           /* 80:849E */
-void VramUploadByNumber(void);              /* 80:84E2 */
 
 /* parallax.c */
 void ParallaxUpdate(void);                  /* 81:C772 (ParallaxUpdateLong 81:C77B): the backdrop's scroll from the play field's */
@@ -77,8 +71,30 @@ void ParallaxUpdate(void);                  /* 81:C772 (ParallaxUpdateLong 81:C7
 /* scroll_layer.c */
 void LayersCopyToVram(void);                /* 80:8366 */
 
-/* lines.c: the per-line effects */
-void video_lines_send(uint32_t top);        /* from video_draw: each effect that is on, from line `top` */
+/* lines.c: the per-line effects (state.h's LineEffect) */
+void video_lines_send(uint32_t top);        /* from video_draw: each effect that is shown, from line `top` */
 int video_lines_tile_mode(void);            /* the first mode other than 7 a per-line mode change gives (1 if none) */
+uint32_t video_lines_colour_hash(void);     /* the developer's: the colour bands' lines (between.c) */
+/* the places the effects take (the picture applies them in this order, a later place's lines over an earlier's) */
+enum {
+    LINES_PLACE_LEVEL = 1,                  /* the levels' own tables: 1, 2 and 3 */
+    LINES_PLACE_DRIFT = 2,                  /* level 6's drifting backdrop bands */
+    LINES_PLACE_BACKDROP = 4,               /* the backdrop's bands (BandTable's) */
+    LINES_PLACE_TEXT_BANDS = 5,             /* the ending's text bands */
+    LINES_PLACE_COLOUR_BANDS = 7,           /* level 6's colour bands */
+    LINES_PLACE_WINDOWS = 4                 /* the window effects': the highest of 4-7 not shown */
+};
+void line_effect_set(int place, LineEffect effect); /* the effect set up in `place` (shown or not as it was) */
+void line_effect_show(int place);
+void line_effect_hide(int place);
+void line_effect_made(LineEffect effect, int made); /* its lines made, or not (it sets nothing) */
+void lines_window_row_set(LinesWindow *w, unsigned row, uint8_t left, uint8_t right);  /* the circle's and the waves' rows */
+/* the engine's fields from the game's values a line: a mask of layers (bit 4 the sprites); a mode byte (bits 0-2 the
+   mode, 3 BG3's priority, 4-7 BG1-4's 16 x 16 tiles) */
+void lines_layers_make(LinesLayers *l, const uint8_t layers[PICTURE_LINES]);
+void lines_mode_make(LinesMode *m, const uint8_t mode[PICTURE_LINES]);
+
+/* parallax.c: level 6's drifting bands' heights from its table, their lines made (at x 0 until ParallaxDrift) */
+void parallax_drift_bands_set(void);
 
 #endif

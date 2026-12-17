@@ -17,8 +17,7 @@
  *     and row of the level layers                        -> removed for a level's layers: the map has
  *                                                          every tile already. (Kept for the title
  *                                                          and the Genie wheel, below.)
- *   TilemapWord addresses (the ring's video words)      -> a map position: tile x / 8, y / 8.
- *   TileChangesApply's queued quarters (vram_words)     -> LevelMapsTile: the four tiles of the
+ *   TileChangesApply's queued quarters ($0619)          -> LevelMapsTile: the four tiles of the
  *                                                          16 x 16 tile, in the map at once.
  *   MapTileSet (map only; level 5's closing scene)       -> LevelMapsTile too: the original showed the
  *                                                          tile when the ring next drew that column or
@@ -727,7 +726,7 @@ void LevelMapsFreeze(void)
             for (int32_t dc = 0; dc < RING_COLUMNS; dc++)
                 ring[((c0 + dc) & (RING_COLUMNS - 1)) + ((r0 + dr) & (RING_ROWS - 1)) * RING_COLUMNS] =
                     word_at(m, c0 + dc, r0 + dr);
-        video_map_write(layer ? VIDEO_MAP_BACK : VIDEO_MAP_FRONT, ring);
+        video_map_put(layer ? VIDEO_MAP_BACK : VIDEO_MAP_FRONT, 0, 0, 64, 32, ring);
     }
     LevelMapsOff();
 }

@@ -10,23 +10,26 @@
 #include "nshvc/nshvc.h"
 #include "system/task.h"
 
-/* SNES pad bits, as the game keeps a pad's buttons (g.pad_held) */
+/* the game's buttons, a flag each (g.pad_held and the rest keep a set of them) */
 enum {
     PAD_R = 1u << 4, PAD_L = 1u << 5, PAD_X = 1u << 6, PAD_A = 1u << 7,
     PAD_RIGHT = 1u << 8, PAD_LEFT = 1u << 9, PAD_DOWN = 1u << 10, PAD_UP = 1u << 11,
     PAD_START = 1u << 12, PAD_SELECT = 1u << 13, PAD_Y = 1u << 14, PAD_B = 1u << 15
 };
+#define PAD_DIRECTIONS (PAD_RIGHT | PAD_LEFT | PAD_DOWN | PAD_UP)
+/* the buttons the last two actions' presses are taken from: the game reads A, X, L and R alone for them */
+#define PAD_ACTION_LATE_BUTTONS (PAD_A | PAD_X | PAD_L | PAD_R)
 
 /* power_on.c */
 void PowerOn(void);                     /* 80:8000: at init */
 
 /* nmi.c */
-void NmiHandler(void);                  /* 80:8111: the NMI's game work, before the tasks' turns */
-void NmiPictureWork(void);              /* its picture work (video_vblank), after them */
+void FrameTick(void);                  /* 80:8111: the NMI's game work, before the tasks' turns */
+void FramePictureSend(void);              /* its picture work (video_vblank), after them */
 
 /* display.c */
-void NmiEnable(void);                   /* 81:969F */
-void NmiDisable(void);                  /* 81:96A8 */
+void FrameWorkOn(void);                   /* 81:969F */
+void FrameWorkOff(void);                  /* 81:96A8 */
 void ScreenBlank(void);                 /* 81:96B1 */
 void ScreenFullBright(void);            /* 81:96C5 */
 
@@ -59,7 +62,6 @@ bool DevBotInput(uint64_t u, nshvc_input *in);   /* a developer's player: the in
 bool DevLevelInput(uint64_t u, nshvc_input *in); /* ALADDIN_DEV_LEVEL=PART-STAGE: the level select's keys until update 3903, false the engine's own (dev_level.c) */
 void DevMapDumpLevel(uint64_t u);       /* ALADDIN_DEV_MAPDUMP=DIR: the level's whole map as pictures, at update 1, then the run ends (dev_mapdump.c) */
 int DevMapDumpHeld(void);               /* the dump holds the loaded level on the screen (ALADDIN_DEV_MAPDUMP_HOLD) */
-extern uint16_t *DevVramShadow;         /* non-null while the dump is on: video.c copies each video memory write here */
 void DevMapDump(uint64_t u);           /* the level's map as text by the environment (dev_bot.c) */
 void DevDump(uint64_t u);              /* the whole state as bytes at an update by the environment (dev_bot.c) */
 void DevSnapshotSave(uint64_t u);       /* ALADDIN_DEV_SNAP_SAVE=FILE@U (dev_snapshot.c) */

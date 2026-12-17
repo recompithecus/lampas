@@ -52,7 +52,7 @@ static void text_map_put(uint16_t offset, uint16_t word)
 {
     if (offset / 2 >= sizeof g.text_map / sizeof g.text_map[0])
         return;
-    g.text_map[offset / 2] = word;
+    g.text_map[offset / 2] = text_cell(word);
 }
 
 /* command 0: a screen loaded: its sets, copies and palettes (a trio each,
@@ -62,7 +62,7 @@ static void screen_load(Task *t)
 {
     uint8_t song;
 
-    NmiDisable();
+    FrameWorkOff();
     ScreenBlank();
     VramFillMap(VIDEO_MAP_BACK, 0);
     VramFillMap(VIDEO_MAP_FRONT, 0);
@@ -81,7 +81,7 @@ static void screen_load(Task *t)
     } while (song == 0);
     OamBufferClear();
     ScrollStateClear();
-    NmiEnable();
+    FrameWorkOn();
     SongPlay(song);
     SoundQueueF5WithA(SONG_SPEED);
     list_next(t);
@@ -118,15 +118,14 @@ TaskRun StoryCardTask(Task *t)
             *at = CARD_SETUP;
             return task_wait(t, 1);
         case CARD_SETUP:
-            NmiDisable();
+            FrameWorkOff();
             ScreenBlank();
-            g.text_upload_to = 0x5C00;
-            g.text_upload_bytes = 0x0800;
+            g.text_upload_bytes = 0x0800;     /* the original also sets where it goes ($03DF): the text map's start */
             g.level = CARD_LEVEL;
             LevelRamSetup();
             UnpackSet(1);
             VramCopy(0);
-            NmiEnable();
+            FrameWorkOn();
             t->own.story_card.count = SETUP_FRAMES;
             *at = CARD_COUNTDOWN;
             break;

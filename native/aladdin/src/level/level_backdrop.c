@@ -17,14 +17,16 @@
  * WHAT IT DOES: The level's own start for its backdrop layer: none for
  * most levels (each of levels 0-5 has its own empty routine, the rest
  * share one); for level 6 the backdrop draws no new edges as it scrolls;
- * for levels 7 and $17, $1000 zero words to video memory from $3800 first.
+ * for levels 7 and $17, the tall backdrop's map cleared first (the
+ * original's $1000 zero words from video address $3800; the layers' tiles
+ * 896-1023 there too, which nothing on these levels shows).
  */
 void LevelBackdropStart(void)
 {
     switch ((uint8_t)g.level) {
     case 0x07:
     case 0x17:
-        vram_fill(BACKDROP_CLEAR_AT, 0, BACKDROP_CLEAR_WORDS);
+        video_map_fill(VIDEO_MAP_BACK_TALL, 0, 0, 64, 64, 0);
         LevelMapsBackdropOff();         /* the backdrop is the picture uploaded into BACK_TALL, not the level's map */
         /* fall through */
     case 0x06:

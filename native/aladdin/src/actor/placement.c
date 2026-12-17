@@ -18,6 +18,8 @@
 #include "actor/actor_own.h"
 #include "data/actor_tables.h"
 #include "video/slot_gfx.h"
+#include "video/loaded_graphics.h"
+#include "video/video.h"
 #include "video/view.h"
 #include "system/runahead.h"
 
@@ -455,31 +457,29 @@ static int claim_by_size(uint8_t kind, Actor *a)
 
 /*
  * @routine 82:AAE7 ActorKindTilesQueue
- * WHAT IT DOES: Queues a kind's graphics for upload to its palette slot's
- * sprite tiles (a VRAM queue record: the slot's tiles from its look, the
- * graphics where video unpacked them), unless they have no length; then
- * the slot's palette (TileSlotFill). Kind $33 only fills.
+ * WHAT IT DOES: Writes a kind's graphics to its palette slot's sprite tiles
+ * (from its look; the kind's unpacked graphics), unless they have
+ * no length, and holds the value sequences' tiles a frame (the original
+ * queued the graphics for its NMI and kept that frame's time for them);
+ * then the slot's palette (TileSlotFill). Kind $33 only fills.
  */
 static void ActorKindTilesQueue(uint8_t kind)
 {
     if (kind != 0x33) {
         uint16_t bytes = kind_graphics_bytes(kind);
-        VramQueueEntry *c;
+        const uint8_t *from;
 
         if (!bytes)
             return;
-        if (g.vram_queue_count >= VRAM_QUEUE_SIZE) {
+        from = video_kind_graphics(kind, 0, bytes);
+        if (!from || bytes % 32u) {
             static int told;
 
             if (!told++)
-                fprintf(stderr, "actor: the VRAM queue is full: kind $%02X's graphics not queued\n", kind);
-            return;
+                fprintf(stderr, "actor: kind $%02X's graphics (%u bytes) are not whole tiles of its set; left out\n", kind, bytes);
+        } else {
+            video_sprite_tiles_put(g.kind_look[kind], 0, from, bytes / 32u);
         }
-        c = &g.vram_queue[g.vram_queue_count++];
-        c->to = look_vram(g.kind_look[kind], 0);
-        c->from = &g.unpacked[g.kind_gfx_at[kind] % sizeof g.unpacked];
-        c->bytes = bytes;
-        c->step = 0x80;
         g.uploads_held++;
     }
     TileSlotFill(kind);

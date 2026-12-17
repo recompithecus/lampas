@@ -108,7 +108,7 @@ print(f'original: {sys.argv[2]} frames, {n} samples ({loud} not silent, the firs
 fi
 
 [ -x "$game" ] || { echo "check.sh: no native game at $game (docs/aladdin/native/BUILD.md builds it)" >&2; exit 2; }
-# The game reads cart.dat beside itself, so it runs from its own folder.
+# The game reads game.dat beside itself, so it runs from its own folder.
 set +e
 (cd "$(dirname "$game")" && timeout $((limit * 2)) "$run" -j 2 -m 2G -- env OMP_NUM_THREADS=1 python3 "$nshvc/tools/nshvc-check" \
     --oracle "$bin/oracle" --core "$bin/libcheckcore.so" --rom "$rom" --game "$game" \

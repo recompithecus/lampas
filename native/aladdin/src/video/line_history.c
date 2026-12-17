@@ -36,7 +36,7 @@
 #define HISTORY_WORDS 32
 #define UPLOAD_LAST_ROWS 11         /* the text map's last two rows to the text layer */
 #define ACROSS_AT (32 * 30)         /* the text map's word $3C0: the horizontal entries' row */
-#define BG2_OFFSETS 0x4000          /* an entry's bit for BG2 */
+/* a cell here is an entry: its tile the height (or, across, the scroll), its hflip on when the entry is BG2's */
 
 /* the heights whole (y less 256, 16 bits), newest first: the row's 32 and as many more as the widest view's columns
    right of the original's screen need (native only) */
@@ -45,6 +45,7 @@ static int16_t floor_heights[FLOOR_HEIGHTS];
 
 /* BG2's offset table: a column for each offset column of the widest view (the first included), row 0 across, row 1 down */
 #define TABLE_W (VIEW_WIDEST_W / 8 + 2)
+#define TABLE_BG2 0x4000            /* an entry's bit for BG2 in the engine's table */
 static nshvc_map table;
 static uint16_t table_words[2 * TABLE_W];
 
@@ -65,8 +66,9 @@ void LineHistoryClear(void)
  * WHAT IT DOES: Pushes actor `a`'s height into the list: the older 31
  * entries move down one, the new head is its y less 256, in 9 bits, with
  * bit 14 set; the y less 256 whole goes to the backdrop layer's scroll y
- * pixels (the original's $18CD); the upload is asked for. (Native: the
- * height also goes whole to the head of floor_heights.)
+ * pixels (the original's $18CD); the text map's last two rows go to the
+ * text layer. (Native: the height also goes whole to the head of
+ * floor_heights.)
  */
 void ActorYHistoryPush(const Actor *a)
 {
@@ -75,8 +77,8 @@ void ActorYHistoryPush(const Actor *a)
     for (int i = HISTORY_WORDS - 1; i > 0; i--)
         g.text_map[HISTORY_AT + i] = g.text_map[HISTORY_AT + i - 1];
     g.layers[1].scroll_y = (g.layers[1].scroll_y & 0xFFu) | (uint32_t)y << 8;
-    g.text_map[HISTORY_AT] = (uint16_t)((y & 0x01FF) | 0x4000);
-    g.vram_upload_number = UPLOAD_LAST_ROWS;
+    g.text_map[HISTORY_AT] = (TextCell){ .tile = y & 0x01FF, .hflip = 1 };
+    VideoUploadNumbered(UPLOAD_LAST_ROWS);
     memmove(&floor_heights[1], &floor_heights[0], (FLOOR_HEIGHTS - 1) * sizeof floor_heights[0]);
     floor_heights[0] = (int16_t)y;
 }
@@ -96,11 +98,11 @@ static int32_t floordiv8(int32_t v) { return v >= 0 ? v / 8 : -((-v + 7) / 8); }
 int16_t line_history_floor_height(int32_t c)
 {
     if (c > 31) {
-        if (!(g.text_map[HISTORY_AT + HISTORY_WORDS - 1] & BG2_OFFSETS))
+        if (!g.text_map[HISTORY_AT + HISTORY_WORDS - 1].hflip)
             return floor_heights[0];
         return floor_heights[c < FLOOR_HEIGHTS ? c : FLOOR_HEIGHTS - 1];
     }
-    if (c >= -1 || !(g.text_map[HISTORY_AT] & BG2_OFFSETS))
+    if (c >= -1 || !g.text_map[HISTORY_AT].hflip)
         return floor_heights[0];
     {
         static int16_t future[TABLE_W];
@@ -135,14 +137,14 @@ void line_history_offsets(nshvc_layer *l, int32_t orig_x, int32_t bg3_x, int32_t
         return;
     }
     for (int i = 0; i < HISTORY_WORDS && !told_list; i++)
-        if ((g.text_map[HISTORY_AT + i] & BG2_OFFSETS) && (uint16_t)(floor_heights[i] & 0x1FF) != (g.text_map[HISTORY_AT + i] & 0x1FF)) {
+        if (g.text_map[HISTORY_AT + i].hflip && (floor_heights[i] & 0x1FF) != (g.text_map[HISTORY_AT + i].tile & 0x1FF)) {
             told_list = 1;
             fprintf(stderr, "video: level $11's heights list and the text map's row differ at word %d\n", i);
         }
     {
         static int16_t future[TABLE_W];
         int nf = view.dx > 0 ? RiserFuture(future, TABLE_W) : 0;
-        int on = (g.text_map[HISTORY_AT] & BG2_OFFSETS) != 0;      /* the newest entry on */
+        int on = g.text_map[HISTORY_AT].hflip;                     /* the newest entry on */
 
         for (int32_t j = 0; j < TABLE_W; j++) {
             int32_t o = floordiv8(8 * j - f - view.dx + h7);
@@ -153,7 +155,7 @@ void line_history_offsets(nshvc_layer *l, int32_t orig_x, int32_t bg3_x, int32_t
                 continue;
             h = k < 0 ? floor_heights[-k - 1 < FLOOR_HEIGHTS ? -k - 1 : 0] : nf ? future[k < nf ? k : nf - 1] : floor_heights[0];
             table_words[j] = 0;
-            table_words[TABLE_W + j] = on ? (uint16_t)((((h + margin_y) % tall + tall) % tall) | BG2_OFFSETS) : 0;
+            table_words[TABLE_W + j] = on ? (uint16_t)((((h + margin_y) % tall + tall) % tall) | TABLE_BG2) : 0;
         }
     }
     for (int32_t j = 0; j < TABLE_W; j++) {
@@ -167,24 +169,24 @@ void line_history_offsets(nshvc_layer *l, int32_t orig_x, int32_t bg3_x, int32_t
             int32_t age = o - 1 + shift;
             /* past the row the older heights, while the row's last entry is on (a restart clears the text map, $2020: the
                row's columns are then the newest height, and so are these) */
-            int on = (g.text_map[HISTORY_AT + HISTORY_WORDS - 1] & BG2_OFFSETS) != 0;
+            int on = g.text_map[HISTORY_AT + HISTORY_WORDS - 1].hflip;
 
             if (o <= HISTORY_WORDS) {
-                uint16_t h = g.text_map[ACROSS_AT + (age & 31)];
+                TextCell h = g.text_map[ACROSS_AT + (age & 31)];
 
                 age &= 31;
-                on = (g.text_map[HISTORY_AT + age] & BG2_OFFSETS) != 0;
+                on = g.text_map[HISTORY_AT + age].hflip;
                 /* the horizontal entries: the same picture as none when they give BG2's x in whole characters, in its
                    512-pixel map (the original's are all $4000 with BG2 at 512); any other is not drawn, and told */
-                if ((h & BG2_OFFSETS) && (((h & 0x3F8) - (orig_x & ~7)) & 0x1FF) && !told_across) {
+                if (h.hflip && (((h.tile & 0x3F8) - (orig_x & ~7)) & 0x1FF) && !told_across) {
                     told_across = 1;
-                    fprintf(stderr, "video: level $11's horizontal offsets move BG2 (%04X at x %d): not drawn\n", h, (int)orig_x);
+                    fprintf(stderr, "video: level $11's horizontal offsets move BG2 (%u at x %d): not drawn\n", (unsigned)h.tile, (int)orig_x);
                 }
             }
             if (on && age < FLOOR_HEIGHTS) {
                 int32_t v = ((floor_heights[age] + margin_y) % tall + tall) % tall;
 
-                down = (uint16_t)(v | BG2_OFFSETS);
+                down = (uint16_t)(v | TABLE_BG2);
             }
         }
         table_words[j] = across;

@@ -8,8 +8,6 @@
 #define CARRIER_KIND 0x38
 #define THING_KIND 0x53
 #define PAIR_AT 0x44                    /* the spawn point both are placed at */
-#define OWN_SENDER OWN_4C               /* the record of the actor that sent them (index in g.actors) */
-#define OWN_OTHER OWN_4E                /* the record of the other of the pair (index in g.actors) */
 
 static uint8_t index_of(const Actor *a) { return (uint8_t)(a - g.actors); }
 
@@ -19,8 +17,7 @@ static void pair_start(const Actor *sender, Actor *a)
     a->state = ACTOR_STATE_NEW;
     a->facing = sender->facing;
     a->flip = sender->facing;
-    a->own.bytes[OWN_SENDER] = index_of(sender);
-    a->own.bytes[OWN_SENDER + 1] = 0;
+    a->own.pair.sender = index_of(sender);
 }
 
 /*
@@ -45,21 +42,20 @@ void CarrierPairSend(Actor *sender)
        view's own edge, and flies in (VIEW.md 4.5). The send's trigger is the original's. At 256 x 224 dx is 0. */
     sender->x = with_pixels(sender->x, (uint16_t)((sender->flip & 1) ? g.range_x - view.dx : g.range_x + view.dx));
     sender->y = with_pixels(sender->y, (uint16_t)(g.range_y - 0x28));
-    carrier = ActorCreateIn(g.free_pool[sender->own.bytes[OWN_4A]], CARRIER_KIND);
-    sender->own.bytes[OWN_4A]++;
+    carrier = ActorCreateIn(g.free_pool[sender->own.pair.taken], CARRIER_KIND);
+    sender->own.pair.taken++;
     if (carrier) {
-        sender->own.bytes[OWN_4E] = index_of(carrier);
-        sender->own.bytes[OWN_4F] = 0;
+        sender->own.pair.other = index_of(carrier);
         carrier->spawn_byte = (uint8_t)(sender->spawn_byte + 1);
         sender->spawn_at = PAIR_AT;
         ActorSpawnPlace(sender, carrier);
         pair_start(sender, carrier);
-        carrier->own.bytes[OWN_45] = 0;
-        carrier->own.bytes[OWN_46] = 0;
-        sender->own.bytes[OWN_41]++;
-        sender->own.bytes[OWN_40] = 0x3C;
+        carrier->own.pair.let_go = 0;
+        carrier->own.pair.hit = 0;
+        sender->own.pair.busy++;
+        sender->own.pair.timer = 0x3C;
     }
-    thing = ActorCreateIn(g.free_pool[sender->own.bytes[OWN_4A]], THING_KIND);
+    thing = ActorCreateIn(g.free_pool[sender->own.pair.taken], THING_KIND);
     if (thing) {
         sender->spawn_at = PAIR_AT;
         ActorSpawnPlace(sender, thing);
@@ -67,13 +63,11 @@ void CarrierPairSend(Actor *sender)
         thing->y = with_pixels(thing->y, (uint16_t)(pixels(thing->y) + 12));
         pair_start(sender, thing);
         if (carrier) {
-            thing->own.bytes[OWN_OTHER] = index_of(carrier);
-            thing->own.bytes[OWN_OTHER + 1] = 0;
-            carrier->own.bytes[OWN_OTHER] = index_of(thing);
-            carrier->own.bytes[OWN_OTHER + 1] = 0;
+            thing->own.pair.other = index_of(carrier);
+            carrier->own.pair.other = index_of(thing);
         }
     }
     sender->x = with_pixels(sender->x, x);
     sender->y = with_pixels(sender->y, y);
-    sender->own.bytes[OWN_4B]++;
+    sender->own.pair.live++;
 }

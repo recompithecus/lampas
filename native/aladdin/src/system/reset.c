@@ -41,16 +41,12 @@ void GameRamClear(void)
     CLEAR(g.pause_block);               /* $0404 */
     CLEAR(g.paused);                    /* $0405 */
     CLEAR(g.palette_saved);             /* $0406 */
-    CLEAR(g.vram_words_pending);        /* $0616 */
-    CLEAR(g.vram_words_count);          /* $0617 */
-    CLEAR(g.vram_words);                /* $0619 */
     CLEAR(g.tile_changes_count);        /* $0719 */
     CLEAR(g.tile_changes_end);          /* $071B */
     CLEAR(g.tile_changes);              /* $071D */
     CLEAR(g.palette_saved_at);          /* $0606 */
     CLEAR(g.level_spot_count);          /* $0821 */
     CLEAR(g.level_spots);               /* $0822 */
-    CLEAR(g.vram_upload_number);        /* $0834 */
     CLEAR(g.text_map_upload);           /* $0835 */
     CLEAR(g.text_parts_pending);        /* $0836 */
     CLEAR(g.bg2_x_held);                /* $083C */
@@ -62,9 +58,6 @@ void GameRamClear(void)
     CLEAR(g.menu_choice_was);           /* $084A */
     CLEAR(g.menu_cursor_moves);         /* $084B */
     CLEAR(g.frame_ready);               /* $0857 */
-    CLEAR(g.vram_queue_pending);        /* $0858 */
-    CLEAR(g.vram_queue_count);          /* $0859 */
-    CLEAR(g.vram_queue);                /* $085A */
     CLEAR(g.actors);                    /* $08DB */
     CLEAR(g.player_top_speed);          /* $141D */
     CLEAR(g.player_move);               /* $1420 */
@@ -123,11 +116,7 @@ void GameRamClear(void)
     CLEAR(g.row_queue_tail);            /* $1A8E */
     CLEAR(g.fill_layers_left);          /* $1A90 */
     CLEAR(g.fill_columns_left);         /* $1A91 */
-    CLEAR(g.tile_blocks);               /* $1B44 */
-    CLEAR(g.tile_blocks_count);         /* $1BE4 */
-    CLEAR(g.tile_blocks_pending);       /* $1BE6 */
     CLEAR(g.block_sources);             /* $1BF5 */
-    CLEAR(g.band_table_buffer);         /* $03FC: in the original's cleared range */
     CLEAR(g.uploads_held);              /* $0403: in the original's cleared range */
     CLEAR(g.mode7_scale);               /* $0825: in the original's cleared range */
     CLEAR(g.mode7_how);                 /* $0829: in the original's cleared range */
@@ -208,8 +197,22 @@ void GameRamClear(void)
     CLEAR(g.head_pose);                 /* $1B35: in the original's cleared range */
     CLEAR(g.split_line);                /* $1C7D: in the original's cleared range */
     CLEAR(g.text_bands);                /* $1C8E: in the original's cleared range */
-    CLEAR(g.text_band_values);          /* $1C9E: in the original's cleared range */
-    memset(g.line_data, 0, sizeof g.line_data);   /* $7E:F400-$F9FF: the per-line tables and the backdrop bands' positions */
+    /* the per-line effects' lines and the backdrop bands' positions and speeds: the original's $1C9E (the text bands'
+       buffers) and $7E:F400-$F9FF, in its cleared range; what each place holds (g.line_effect) is not RAM there */
+    CLEAR(g.line_effects_made);
+    CLEAR(g.text_band_use);
+    CLEAR(g.colour_bands);
+    CLEAR(g.circle_window);
+    CLEAR(g.waves_window);
+    CLEAR(g.boxes_window);
+    CLEAR(g.spot_window);
+    CLEAR(g.narrow_window);
+    CLEAR(g.lower_sprites);
+    CLEAR(g.mode_band);
+    CLEAR(g.sprite_band);
+    CLEAR(g.backdrop_band_x);
+    CLEAR(g.band_position);
+    CLEAR(g.band_speed);
     for (slot = TASK_SLOTS - 1; slot >= 1; slot--)
         TaskSlotFree(slot);
 }

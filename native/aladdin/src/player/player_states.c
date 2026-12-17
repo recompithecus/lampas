@@ -65,7 +65,7 @@ static int jump(Actor *a, uint16_t top)
     g.player_top_speed = top;
     PlayerFlipByPad(a);
     ActorMotionPresetY(a, jump_preset((uint8_t)(speed_word(a->speed_x) >> 8)));
-    POSE_FRAMES(a) = 0;
+    a->own.player.pose_frames = 0;
     SoundQueueAdd(0x01);
     g.player_no_landing = 0x04;
     return PlayerGoTo(a, P_AIR_START);
@@ -149,7 +149,7 @@ static int crouch_jump(Actor *a)
  */
 int PlayerCrouch(Actor *a)
 {
-    if (!(pad_dirs() & PAD_DOWN))
+    if (!down_held())
         return PLAYER_RETURNED;
     g.player_box_wanted = 0x01;
     PlayerMoveStart(a, 0x01);
@@ -166,7 +166,7 @@ static int crouch_rest(Actor *a)
 
     if ((r = crouch_jump(a)) || (r = PlayerNoGroundFall(a)))
         return r;
-    if (pad_dirs() & PAD_DOWN)
+    if (down_held())
         return next_frame(a, P_CROUCH_FRAME);
     a->facing = a->flip;
     return PlayerGoTo(a, PLAYER_AT_STAND);
@@ -217,7 +217,7 @@ static int standing_rest(Actor *a)
     if (a->facing != a->flip) {
         /* the pad points the other way: he turns first (4 frames) */
         PlayerMoveStart(a, 0x05);
-        POSE_FRAMES(a) = 0x04;
+        a->own.player.pose_frames = 0x04;
         return next_frame(a, P_STAND_TURN);
     }
     return -1;                          /* on into the walk (walk_start) */
@@ -277,7 +277,7 @@ static int stand_turn(Actor *a)
 {
     if (jump_pressed())
         return jump_at_speed(a);
-    if (--POSE_FRAMES(a))
+    if (--a->own.player.pose_frames)
         return 1;
     return walk_start(a);
 }
@@ -290,13 +290,13 @@ static int stand_turn(Actor *a)
 static int throw_standing(Actor *a)
 {
     PlayerMoveStart(a, 0x14);
-    WAIT_FRAMES(a) = 0x14;
+    a->own.player.wait_frames = 0x14;
     return next_frame(a, P_THROW_STANDING_DONE);
 }
 
 static int throw_standing_done(Actor *a)
 {
-    if (--WAIT_FRAMES(a))
+    if (--a->own.player.wait_frames)
         return 1;
     PlayerMoveStart(a, 0x00);
     return stand_rest_or_walk(a);
@@ -440,7 +440,7 @@ static int fall(Actor *a)
 {
     ActorMotionPresetY(a, 0x02);
     PlayerMoveStart(a, 0x0E);
-    POSE_FRAMES(a) = 0x03;
+    a->own.player.pose_frames = 0x03;
     PlayerTopSpeedHold(a);
     return PlayerGoTo(a, P_AIR_START);
 }
@@ -497,7 +497,7 @@ static int air_frame(Actor *a)
         g.player_air_frames = 0;
     if (g.player_air_throw) {
         if (!--g.player_air_throw) {
-            POSE_FRAMES(a) = 0x08;
+            a->own.player.pose_frames = 0x08;
             PlayerJumpPoseStep(a);
         }
     } else if (PlayerAppleThrow(a)) {
@@ -520,7 +520,7 @@ static int air_frame(Actor *a)
     scroll_hold_test(a);
     if (g.player_on_actor)
         return PlayerGoTo(a, P_LAND);
-    if (!(pad_dirs() & PAD_DOWN) && !g.player_no_landing) {
+    if (!down_held() && !g.player_no_landing) {
         if (GroundBehindBit3(a, &player_point))
             return PlayerGoTo(a, P_LEDGE_GRAB);
     } else if (g.player_no_landing) {
@@ -565,7 +565,7 @@ static int land(Actor *a)
     SoundQueueAdd(0x10);
     if ((uint16_t)(g.player_ground_y + 0x0080) < y_pixels(a)) {
         PlayerMoveStart(a, 0x0F);
-        LAND_FRAMES(a) = 0x12;
+        a->own.player.land_frames = 0x12;
         return next_frame(a, P_LAND_HARD_DONE);
     }
     if (!(PadFacing() & 0x80)) {
@@ -583,7 +583,7 @@ static int land(Actor *a)
 
 static int land_hard_done(Actor *a)
 {
-    if (--LAND_FRAMES(a))
+    if (--a->own.player.land_frames)
         return 1;
     ActorSpeedXClear(a);
     return PlayerGoTo(a, PLAYER_AT_STAND);
@@ -634,13 +634,13 @@ static int ledge_grab(Actor *a)
  */
 static int hang_frame(Actor *a)
 {
-    if (pad_dirs() & PAD_UP) {
+    if (up_held()) {
         PlayerMoveStart(a, 0x07);
         g.player_box_wanted = 0x05;
         a->resume = P_HANG_CLIMBED;
         return 0x20;
     }
-    if (pad_dirs() & PAD_DOWN) {
+    if (down_held()) {
         a->facing = a->flip;
         g.player_no_landing = 0x10;
         set_y_pixels(a, (uint16_t)(y_pixels(a) + 0x0012));
@@ -688,8 +688,8 @@ static int hover_frame(Actor *a)
         return hover_land(a);
     if (!hover_held()) {
         a->accel_y = 0x36;
-        POSE_FRAMES(a) = 0x01;
-        POSE_TIMER(a) = 0x01;
+        a->own.player.pose_frames = 0x01;
+        a->own.player.pose_timer = 0x01;
         return PlayerGoTo(a, P_AIR_START);
     }
     scroll_hold_test(a);
@@ -763,8 +763,8 @@ static int knockback_end(Actor *a)
     PlayerFlagsClear();
     if (!(g.player_hurt_frames & 0x80))
         return PlayerGoTo(a, PLAYER_AT_STAND);
-    POSE_FRAMES(a) = 0x01;
-    POSE_TIMER(a) = 0x01;
+    a->own.player.pose_frames = 0x01;
+    a->own.player.pose_timer = 0x01;
     return PlayerGoTo(a, P_AIR_START);
 }
 
@@ -839,14 +839,14 @@ static int loss_first(Actor *a)
     g.player_no_landing = 0xFF;
     g.scroll_x_held = (uint16_t)((g.scroll_x_held & 0xFF00) | 0x01);
     ActorMotionPresetY(a, 0x02);
-    POSE_FRAMES(a) = 0xB0;
+    a->own.player.pose_frames = 0xB0;
     return next_frame(a, P_LOSS_FALL);
 }
 
 static int loss_fall(Actor *a)
 {
     loss_frame(a);
-    if (--POSE_FRAMES(a))
+    if (--a->own.player.pose_frames)
         return 1;
     TaskCreate(1, 0x04, TASK_ENTRY_BRIGHTNESS_DOWN);
     return next_frame(a, P_LOSS_WAIT);

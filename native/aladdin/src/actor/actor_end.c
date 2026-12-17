@@ -44,13 +44,13 @@ void ActorClearFields(Actor *a)
     a->state = ACTOR_STATE_FREE;
     a->anim_flags = 0;
     a->flags = 0;
-    a->own.bytes[OWN_0A] = 0;
+    a->own.head.unread = 0;
     a->flip = 0;
     a->facing = 0;
     a->view_box = 0;
     a->look = 0;
     a->next = NULL;
-    a->own.bytes[OWN_13] = 0;
+    a->own.head.phase = 0;
     a->redraw = 0;
     a->pool_number = 0;
 }

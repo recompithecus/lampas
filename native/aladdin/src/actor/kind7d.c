@@ -11,8 +11,7 @@
 #include "map/map.h"
 #include "player/player.h"
 
-#define STATE OWN_13            /* +$13: its state: 0 waiting, 1 holding him, 2 a pause */
-#define PAUSE OWN_42            /* +$42: frames left in state 2 */
+/* its own bytes: own.k7d (its state at +$13, its kept height and place) */
 
 enum { KEEP = ACTOR_RESUME_OWN };
 
@@ -34,8 +33,7 @@ int Kind7DKeepSpot(Actor *a)
         a->probes = k7d_probes();
         a->spawn_byte = (uint8_t)(pixels(a->y) & 0x3F);
         height = k7d_height(a->spawn_byte);
-        a->own.bytes[OWN_40] = (uint8_t)height;
-        a->own.bytes[OWN_41] = (uint8_t)(height >> 8);
+        a->own.k7d.height = height;
         a->resume = KEEP;
         return 1;
     case ACTOR_START_SECOND:
@@ -64,7 +62,7 @@ static void take_hold(Actor *a)
     g.actors[0].resume = PLAYER_AT_HELD;
     g.player_saved_x = pixels(a->x);
     g.player_saved_y = pixels(a->y);
-    a->own.bytes[STATE]++;
+    a->own.k7d.state++;
 }
 
 /* State 1: ground in front of it either side puts him back where he was
@@ -83,8 +81,8 @@ static void hold(Actor *a)
         p->y = with_pixels(p->y, pixels(a->y));
         return;
     }
-    a->own.bytes[STATE]++;
-    a->own.bytes[PAUSE] = 0x10;
+    a->own.k7d.state++;
+    a->own.k7d.pause = 0x10;
 }
 
 /*
@@ -95,7 +93,7 @@ static void hold(Actor *a)
  */
 static void Kind7DStep(Actor *a)
 {
-    switch (a->own.bytes[STATE] & 0x7F) {
+    switch (a->own.k7d.state & 0x7F) {
     case 0:
         take_hold(a);
         break;
@@ -103,8 +101,8 @@ static void Kind7DStep(Actor *a)
         hold(a);
         break;
     case 2:
-        if (!--a->own.bytes[PAUSE])
-            a->own.bytes[STATE] = 0;
+        if (!--a->own.k7d.pause)
+            a->own.k7d.state = 0;
         break;
     default:                            /* past the table's three states: nothing sets one */
         break;
@@ -120,7 +118,7 @@ static void Kind7DStep(Actor *a)
  */
 int Kind7DWait(Actor *a)
 {
-    uint16_t base = (uint16_t)(a->own.bytes[OWN_40] | a->own.bytes[OWN_41] << 8);
+    uint16_t base = a->own.k7d.height;
 
     a->y = with_pixels(a->y, (uint16_t)(base - (uint16_t)((g.backdrop_offset_y | (uint32_t)g.backdrop_offset_y_high << 16) >> 8)));
     Kind7DStep(a);

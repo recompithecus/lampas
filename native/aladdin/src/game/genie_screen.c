@@ -277,7 +277,7 @@ TaskRun GenieScreen(Task *t)
             g.genie_screen_step = 0;
             g.genie_pose = 0;
             g.genie_pick = 0;
-            NmiDisable();
+            FrameWorkOff();
             ScreenBlank();
             ScrollStateClear();
             OamBufferClear();
@@ -291,15 +291,18 @@ TaskRun GenieScreen(Task *t)
             LevelMapBuild();
             LayersFill();
             UnpackSet(0x17);
-            VramCopyKept(0, 0x3F / 7);
-            VramCopyKept(0, 0x46 / 7);
-            VramCopyKept(0, 0x4D / 7);
-            VramCopyKept(0, 0x54 / 7);
+            VramCopy(0x3F / 7);
+            VramCopy(0x46 / 7);
+            VramCopy(0x4D / 7);
+            /* copy 12 (the table puts it in the text layer's tiles, video address $5000) as the high set's tiles 0-65,
+               the second place the console showed it in: the wheel's BG1 draws them from the high set (g.bg_tiles[0]
+               below). Its first place no screen shows from this copy (measured over every recorded play) */
+            CopyEntryAsTiles(0, 0x54 / 7, VIDEO_TILES_HIGH, 0);
             UnpackSet(0x2E);
-            VramCopyKept(0, 0x23 / 7);
+            VramCopy(0x23 / 7);
             PaletteLoad(0x5C);
             PaletteLoad(0x39);
-            NmiEnable();
+            FrameWorkOn();
             g.main_layers = 0;
             g.sub_layers = 0;
             g.bg_tiles[0] = VIDEO_TILES_HIGH;
@@ -307,9 +310,9 @@ TaskRun GenieScreen(Task *t)
             *at = G_MODE7;
             return task_wait(t, 1);
         case G_MODE7:
-            Mode7ScreenSetupKept(0x10);
+            video_mode7_screen_setup(MODE7_GENIE);
             CircleWipeStep(0x50, 0x80, 0x80);
-            HdmaTableFill(0x0100, 0xFF00, 0x28);
+            CircleRowsFill(0x28, 0x00, 0xFF);
             TaskCreate(FADE_SLOT, 4, TASK_ENTRY_BRIGHTNESS_UP);
             g.blank = 0;
             g.brightness = 0;

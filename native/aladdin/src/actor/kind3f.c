@@ -6,18 +6,7 @@
 #include "audio/sound.h"
 #include "data/kinds_b_tables.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of its crumbling */
-    uint8_t unused_41;          /* +$41 */
-    uint8_t carrying;           /* +$42: nonzero, its wait tests the ride; frames left once ridden */
-    uint8_t carries;            /* +$43: nonzero, Aladdin rides it this frame (ActorTestCarries) */
-    uint8_t between[OWN_4C - OWN_44];
-    uint8_t test_box;           /* +$4C: the ride test's box */
-} K3FOwn;
-
-static inline K3FOwn *k3f(Actor *a) { return (K3FOwn *)a->own.bytes; }
+static inline Kind3FOwn *k3f(Actor *a) { return &a->own.k3f; }
 
 enum { WAIT_RIDE = ACTOR_RESUME_OWN, RIDDEN, CRUMBLE };
 
@@ -31,7 +20,7 @@ enum { WAIT_RIDE = ACTOR_RESUME_OWN, RIDDEN, CRUMBLE };
  */
 int Kind3FStart(Actor *a)
 {
-    K3FOwn *k = k3f(a);
+    Kind3FOwn *k = k3f(a);
 
     switch (a->resume) {
     case ACTOR_START:
@@ -39,16 +28,16 @@ int Kind3FStart(Actor *a)
         a->flags |= 0x90;
         a->facing = 0;
         a->flip = 0;
-        k->carries = 0;
+        a->own.carry.rides = 0;
         k->carrying = 0x30;
-        k->test_box = k3f_test_box(a->spawn_byte);
+        a->own.carry.box = k3f_test_box(a->spawn_byte);
         AnimStart(a, (uint8_t)(a->spawn_byte << 1));
         a->resume = WAIT_RIDE;
         return 1;
     case ACTOR_START_SECOND:
         return ActorEndPlaced(a);
     case WAIT_RIDE:
-        if (k->carries)
+        if (a->own.carry.rides)
             a->resume = RIDDEN;
         return 1;
     case RIDDEN:
@@ -57,7 +46,7 @@ int Kind3FStart(Actor *a)
         AnimStart(a, (uint8_t)((a->spawn_byte << 1) + 1));
         SoundQueueAdd(0x2C);
         k->frames = 0x38;
-        k->carries = 0;
+        a->own.carry.rides = 0;
         a->resume = CRUMBLE;
         return 1;
     default:                            /* CRUMBLE */

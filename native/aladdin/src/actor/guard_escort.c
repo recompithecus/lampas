@@ -12,7 +12,7 @@
 #define FAR_LEFT 0x00C0         /* how far left of the actor the player must be */
 
 /* Its restart point `at`, a resume point of its code, for ActorRestart... */
-static void restart_at(Actor *a, uint8_t at) { a->own.bytes[G_RESTART_AT] = at; }
+static void restart_at(Actor *a, uint8_t at) { a->own.guard.restart_at = at; }
 
 /*
  * @routine A5:EF83 ActorRestartIfPlayerFarLeft
@@ -39,7 +39,7 @@ static bool restarted(Actor *a, int *r, unsigned carry)
 {
     if (!far_left_by(a, carry))
         return false;
-    a->resume = a->own.bytes[G_RESTART_AT];
+    a->resume = a->own.guard.restart_at;
     *r = GuardEscort(a);
     return true;
 }

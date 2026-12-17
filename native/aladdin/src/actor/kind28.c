@@ -8,23 +8,9 @@
 #include "actor/kinds_e.h"
 #include "data/kinds_e_tables.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t steps;              /* +$40: frames left of its rise */
-    uint8_t wave;               /* +$41: its place in the wave (0 to $23) */
-    uint8_t frames;             /* +$42: the downed state's frames left */
-    uint8_t spawn_wait[2];      /* +$43: the spawner: frames before the next (word) */
-    uint8_t up;                 /* +$45: set once it has risen (its wait then stomps or hurts) */
-    uint8_t right;              /* +$46: counted each frame it waits facing right */
-    uint8_t delay[2];           /* +$47: frames before it rises (ActorFallStart, ActorRiseAfterDelay; word) */
-} Kind28Own;
-
-_Static_assert(sizeof(Kind28Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static inline Kind28Own *own(Actor *a) { return (Kind28Own *)a->own.bytes; }
-static uint16_t spawn_wait(Actor *a) { return (uint16_t)(own(a)->spawn_wait[0] | own(a)->spawn_wait[1] << 8); }
-static void set_spawn_wait(Actor *a, uint16_t v) { own(a)->spawn_wait[0] = (uint8_t)v; own(a)->spawn_wait[1] = (uint8_t)(v >> 8); }
+static inline Kind28Own *own(Actor *a) { return &a->own.k28; }
+static uint16_t spawn_wait(Actor *a) { return own(a)->spawn_wait; }
+static void set_spawn_wait(Actor *a, uint16_t v) { own(a)->spawn_wait = v; }
 
 #define NEAR_BOX 0x28           /* ActorNearPlayer's box for "near" */
 #define WAVE_STEPS 0x24
@@ -51,8 +37,7 @@ static void fall_start(Actor *a)
 {
     a->speed_y = 0;
     a->accel_y = 0x08;
-    own(a)->delay[0] = 0x28;
-    own(a)->delay[1] = 0x01;
+    own(a)->delay = 0x0128;
 }
 
 /*
@@ -64,12 +49,11 @@ static void fall_start(Actor *a)
  */
 static void rise_after_delay(Actor *a)
 {
-    uint16_t d = (uint16_t)(own(a)->delay[0] | own(a)->delay[1] << 8);
+    uint16_t d = own(a)->delay;
 
     if (d) {
         d--;
-        own(a)->delay[0] = (uint8_t)d;
-        own(a)->delay[1] = (uint8_t)(d >> 8);
+        own(a)->delay = d;
         return;
     }
     ActorStepYBack(a);

@@ -12,27 +12,8 @@
 #include "map/map.h"
 #include "player/player.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left; the switch: how far below its rest it is (its wait sets it) */
-    uint8_t run;                /* +$41: frames of a run after the first */
-    uint8_t toggled;            /* +$42: the switch: nonzero once it toggled; the marker: the flag shown */
-    uint8_t b43;
-    int8_t state;               /* +$44: the switch: 0 up, positive down, negative coming back up (ActorLiftPlayerStep's step) */
-    uint8_t quarter;            /* +$45: the track: the quarter's high byte, then the direction after a spot */
-    uint8_t turn;               /* +$46: the track: added to the direction at each step to a spot */
-} Kind3BOwn;
-
-/* past +$49, by OwnPlace (+$4A and +$4B are own's last bytes) */
-#define REST_Y_LOW OWN_4A               /* +$4A: the switch: its y pixels at rest (word) */
-#define REST_Y_HIGH OWN_4B
-#define BOX OWN_4C                      /* +$4C: ActorTestCarries' box */
-
-_Static_assert(sizeof(Kind3BOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static inline Kind3BOwn *own(Actor *a) { return (Kind3BOwn *)a->own.bytes; }
-static uint16_t rest_y(Actor *a) { return (uint16_t)(a->own.bytes[REST_Y_LOW] | a->own.bytes[REST_Y_HIGH] << 8); }
+static inline Kind3BOwn *own(Actor *a) { return &a->own.k3b; }
+static uint16_t rest_y(Actor *a) { return own(a)->rest_y; }
 
 #define SWITCH 0x10             /* +$07 bit 4: a switch */
 #define MARKER 0x08             /* +$07 bit 3: a marker */
@@ -233,8 +214,7 @@ int Kind3BStart(Actor *a)
         o->state = 0;
         if (a->spawn_byte & SWITCH) {
             AnimStart(a, 0x00);
-            a->own.bytes[REST_Y_LOW] = (uint8_t)pixels(a->y);
-            a->own.bytes[REST_Y_HIGH] = (uint8_t)(pixels(a->y) >> 8);
+            own(a)->rest_y = pixels(a->y);
             o->state = 0;
             o->frames = 0;
             o->toggled = 0;
@@ -413,7 +393,7 @@ int Kind3BWait(Actor *a)
         (void)LevelFlagFromMask((uint8_t)(a->spawn_byte & 0x07));
         return ACTOR_ENDED;
     }
-    a->own.bytes[BOX] = 0x1E;
+    a->own.carry.box = 0x1E;
     ActorTestCarries(a, 0x02);
     ActorLiftPlayerStep(a, 0x02);
     if (a->spawn_byte == 2) {

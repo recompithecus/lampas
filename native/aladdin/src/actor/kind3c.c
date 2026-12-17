@@ -6,7 +6,6 @@
 #include "audio/sound.h"
 #include "data/actor_a_tables.h"
 
-#define LEG OWN_40              /* +$40: frames left before its vertical speed turns */
 #define LEG_FRAMES 0x55
 
 enum { DRIFT = ACTOR_RESUME_OWN };
@@ -46,7 +45,7 @@ int Kind3CDrift(Actor *a)
         AnimStart(a, 0);
         ActorSpeedXSet(a, 0x15);
         ActorSpeedYSet(a, 0x42);
-        a->own.bytes[LEG] = LEG_FRAMES;
+        a->own.k3c.leg = LEG_FRAMES;
         ActorSpeedYTurn(a);
         a->resume = DRIFT;
         return 1;
@@ -54,9 +53,9 @@ int Kind3CDrift(Actor *a)
         return ActorEndPlaced(a);
     default:
         ActorMoveY(a);
-        if (--a->own.bytes[LEG])
+        if (--a->own.k3c.leg)
             return 1;
-        a->own.bytes[LEG] = LEG_FRAMES;
+        a->own.k3c.leg = LEG_FRAMES;
         ActorSpeedYTurn(a);
         return 1;
     }
@@ -78,7 +77,7 @@ int Kind3CWait(Actor *a)
     if ((uint8_t)pixels(a->y) < 0xD4 && ActorBouncesPlayer(a)) {
         SoundQueueAdd(0x12);
         if (a->speed_y < 0) {
-            a->own.bytes[LEG] = (uint8_t)(LEG_FRAMES - a->own.bytes[LEG]);
+            a->own.k3c.leg = (uint8_t)(LEG_FRAMES - a->own.k3c.leg);
             ActorSpeedYTurn(a);
         }
     }

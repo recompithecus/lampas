@@ -16,7 +16,6 @@
 #define TEXT_SET_SCENES 1
 #define CHAR_FRAMES 4           /* frames between characters */
 #define PAGE_FRAMES 160         /* a page's wait before the layer is cleared */
-#define TEXT_PRIORITY 0x20      /* the tile's high byte: its priority bit */
 #define TEXT_MAP_BYTES (32 * 32 * 2)
 #define ROW_BYTES 0x80          /* a text row: two of the layer's rows of 32 words */
 #define ROW_UP_BYTES 0x40       /* a mark goes one of the layer's rows up */
@@ -34,9 +33,9 @@ enum {                          /* the text's codes; below CODE_PLACE a characte
 
 enum { TEXT_START, TEXT_TYPING, TEXT_PAGE };
 
-/* A tile into the text layer's map at byte offset `at`, as the original's
+/* A cell into the text layer's map at byte offset `at`, as the original's
    long store into its buffer. */
-static void text_map_put(uint16_t at, uint16_t tile)
+static void text_map_put(uint16_t at, TextCell cell)
 {
     static int said;
 
@@ -46,7 +45,7 @@ static void text_map_put(uint16_t at, uint16_t tile)
         said = 1;
         return;
     }
-    g.text_map[at >> 1] = tile;
+    g.text_map[at >> 1] = cell;
 }
 
 /*
@@ -92,16 +91,16 @@ static TaskRun story_text_type(Task *t, unsigned set)
             if (c == 0)
                 return task_exit(t);
             if (c < CODE_PLACE) {
-                uint16_t tile = (uint16_t)(c | (t->own.story_text.palette | TEXT_PRIORITY) << 8);
+                TextCell cell = { .tile = c, .palette = t->own.story_text.palette, .priority = 1 };
                 uint16_t place = (uint16_t)(t->own.story_text.origin + 2u * t->own.story_text.column
                                             + ROW_BYTES * t->own.story_text.row);
 
                 t->own.story_text.at++;
                 if (c == MARK_1 || c == MARK_2) {
-                    text_map_put((uint16_t)(place - ROW_UP_BYTES), tile);
+                    text_map_put((uint16_t)(place - ROW_UP_BYTES), cell);
                     break;
                 }
-                text_map_put(place, tile);
+                text_map_put(place, cell);
                 g.text_map_upload++;
                 t->own.story_text.column++;
                 return task_wait(t, t->param);
@@ -123,7 +122,7 @@ static TaskRun story_text_type(Task *t, unsigned set)
                 t->own.story_text.at = (uint16_t)(t->own.story_text.at + 2);
                 return task_wait(t, c);
             case CODE_PALETTE:
-                t->own.story_text.palette = (uint8_t)((story_text_byte((uint16_t)(t->own.story_text.at + 1)) & 0x07) << 2);
+                t->own.story_text.palette = (uint8_t)(story_text_byte((uint16_t)(t->own.story_text.at + 1)) & 0x07);
                 t->own.story_text.at = (uint16_t)(t->own.story_text.at + 2);
                 break;
             default:                    /* CODE_PLACE */

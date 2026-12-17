@@ -25,7 +25,7 @@ static int knocked_on(Actor *a)
     if (a->call_at == KNOCKED_POSE) {
         AnimStep(a);
         ActorPictureSend(a);
-        if (--a->own.bytes[OWN_40] != 0)
+        if (--a->own.knocked.frames != 0)
             return 1;
         a->call_at = KNOCKED_FLY;
         return 1;
@@ -69,7 +69,7 @@ int ActorKnockedAway(Actor *a, uint8_t anim, uint8_t sound, uint8_t preset)
     away = g.actors[0].flip ^ 0x01;
     a->facing = away;
     a->flip = away;
-    a->own.bytes[OWN_40] = 0x10;
+    a->own.knocked.frames = 0x10;
     a->call_at = KNOCKED_POSE;
     return 1;
 }

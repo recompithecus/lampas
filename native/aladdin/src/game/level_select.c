@@ -14,10 +14,15 @@
 #define LAYOUT_LAST_PART 0x5E
 #define LAYOUT_PART_5_STAGE_3 0x60  /* part 5 stage 3: its title, "FINAL" in the ROM */
 #define NUMBER_AT 0x20D             /* the level's number in the text map: row 16 from column 13: a space,
-                                       the part, '.', the stage, a space (words, attribute $20) */
-#define TILE_DIGIT_1 0x2031         /* '1': the part and stage are shown from 1 */
-#define TILE_DOT 0x202E
-#define TILE_SPACE 0x2020
+                                       the part, '.', the stage, a space (cells in front) */
+#define TILE_DIGIT_1 0x31           /* '1': the part and stage are shown from 1 */
+#define TILE_DOT 0x2E
+#define TILE_SPACE 0x20
+
+static void number_cell(unsigned i, uint16_t tile)
+{
+    g.text_map[NUMBER_AT + i] = (TextCell){ .tile = tile, .priority = 1 };
+}
 
 /*
  * @routine 80:A0B1 LevelNumberText
@@ -35,11 +40,11 @@ void LevelNumberText(void)
         TextLayoutShow(LAYOUT_PART_5_STAGE_3);
         return;
     }
-    g.text_map[NUMBER_AT + 1] = (uint16_t)((g.progress_sequence & 0x0F) + TILE_DIGIT_1);
-    g.text_map[NUMBER_AT + 3] = (uint16_t)((g.progress_stage & 0x0F) + TILE_DIGIT_1);
-    g.text_map[NUMBER_AT + 2] = TILE_DOT;
-    g.text_map[NUMBER_AT] = TILE_SPACE;
-    g.text_map[NUMBER_AT + 4] = TILE_SPACE;
+    number_cell(1, (uint16_t)((g.progress_sequence & 0x0F) + TILE_DIGIT_1));
+    number_cell(3, (uint16_t)((g.progress_stage & 0x0F) + TILE_DIGIT_1));
+    number_cell(2, TILE_DOT);
+    number_cell(0, TILE_SPACE);
+    number_cell(4, TILE_SPACE);
     g.text_map_upload++;
 }
 

@@ -21,8 +21,8 @@ SRC = os.path.join(HERE, '..', 'src', 'system', 'state.h')
 OUT = os.path.join(HERE, 'state_fields.csv')
 SIZE = {'uint8_t': 1, 'int8_t': 1, 'uint16_t': 2, 'int16_t': 2, 'uint32_t': 4, 'int32_t': 4}
 # the original's record sizes (state.h's comments)
-RECORDS = {'Task': 0x18, 'Actor': 0x50, 'VramQueueEntry': 8, 'TileBlock': 10, 'TileChange': 8, 'ScrollEdge': 10,
-           'ScrollLayer': 0x156, 'PaletteCycle': 14, 'LayerEdge': 4, 'VramWord': 4, 'Sequence': 0x10}
+RECORDS = {'Task': 0x18, 'Actor': 0x50, 'TileChange': 8, 'ScrollEdge': 10,
+           'ScrollLayer': 0x156, 'PaletteCycle': 14, 'LayerEdge': 4, 'Sequence': 0x10}
 DECL = re.compile(r'^\s*((?:const\s+)?(?:struct\s+)?\w+\s*\*?)\s*(\w+)((?:\[[^\]]+\])?)\s*;\s*/\*\s*(.*?)\s*(?:\*/)?\s*$')
 
 
@@ -144,7 +144,7 @@ def main():
             rows.append([path, f'{addr:06X}', outer_count, outer_stride, elem, bits, how_of(typ, comment)])
 
     def fn_own(path):
-        return path.endswith('.bytes') and path.startswith('actors')
+        return path.endswith('.own') and path.startswith('actors')
 
     for typ, name, dim, comment in structs['GameState']:
         emit(name, typ, comment, 0x7E0000, 1, '', dim)

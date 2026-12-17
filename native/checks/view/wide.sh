@@ -20,7 +20,7 @@ done
 one() {   # name updates input
   if [ "$3" = - ]; then in=""; else in="--input $3"; fi
   res=$(dirname "$new")/../Resources
-  [ -f "$res/cart.dat" ] || res=$(dirname "$new")
+  [ -f "$res/game.dat" ] || res=$(dirname "$new")
   (cd "$(dirname "$new")" && PORT_RESDIR=$res ALADDIN_VIEW=$view ALADDIN_DEV_TRIGGERS=1 \
     "$new" --headless --updates "$2" $in > "$out/$1.out" 2> "$out/$1.err")
   code=$?

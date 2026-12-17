@@ -77,7 +77,7 @@ uint8_t password_entry(unsigned password, unsigned slot);   /* the pictures of p
 uint8_t password_part(unsigned password);               /* the part it leads to */
 uint8_t password_health(uint8_t part);                  /* the health marks a part starts with */
 uint16_t password_row_bits(unsigned picture);           /* the picture's map bits */
-uint16_t password_slot_vram(unsigned slot);             /* the slot's VRAM word address */
+int password_slot_cell(unsigned slot, VideoMap *map, unsigned *x, unsigned *y);   /* the map and top left cell of the slot's picture; 0 if none */
 
 /* ---- level 6's bands (level/level_screen_setups.c): how many, and each band's lines ($80:B991) ---- */
 uint8_t level6_band_count(void);

@@ -18,22 +18,9 @@
 #define CHILD_KIND 0x37
 #define OWN_KIND 0x97
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t timer;              /* +$40: frames left to wait */
-    uint8_t busy;               /* +$41: nonzero while its child is out */
-} Kind97Own;
-
-/* past +$49, by OwnPlace (+$4A and +$4B are own's last bytes) */
-#define TAKEN(a) ((a)->own.bytes[OWN_4A])      /* +$4A: the first record ActorFreeListTake gave (its place in g.free_pool) */
-#define COUNT(a) ((a)->own.bytes[OWN_4B])      /* +$4B: at 4 or more it waits (its pairs count it) */
-/* +$4E-$4F: its child's record, as its index in g.actors */
-static uint16_t child_of(Actor *a) { return (uint16_t)(a->own.bytes[OWN_4E] | a->own.bytes[OWN_4F] << 8); }
-
-_Static_assert(sizeof(Kind97Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static inline Kind97Own *own(Actor *a) { return (Kind97Own *)a->own.bytes; }
+/* its own bytes: the carrier pair's (own.pair: its timer, its sent count,
+   its child's record, its place in g.free_pool and its live count) */
+static inline PairOwn *own(Actor *a) { return &a->own.pair; }
 
 enum {
     DROP_TIMER = ACTOR_RESUME_OWN,  /* the dropper: each frame of its timer */
@@ -51,7 +38,7 @@ static int in_window(uint8_t at)
 
 static int child_out(Actor *a)
 {
-    return g.actors[child_of(a)].state != ACTOR_STATE_FREE;
+    return g.actors[own(a)->other].state != ACTOR_STATE_FREE;
 }
 
 /*
@@ -74,8 +61,7 @@ static void drop_child(Actor *a)
     if (child) {
         uint16_t i = (uint16_t)(child - g.actors);
 
-        a->own.bytes[OWN_4E] = (uint8_t)i;
-        a->own.bytes[OWN_4F] = (uint8_t)(i >> 8);
+        own(a)->other = i;
         child->spawn_byte = (uint8_t)(a->spawn_byte + 1);
         a->spawn_at = 0x44;
         ActorSpawnPlace(a, child);
@@ -102,7 +88,7 @@ static void drop_child(Actor *a)
  */
 int Kind97Start(Actor *a)
 {
-    Kind97Own *o = own(a);
+    PairOwn *o = own(a);
 
     switch (a->resume) {
     case ACTOR_START:
@@ -113,7 +99,7 @@ int Kind97Start(Actor *a)
             return 1;
         }
         o->timer = 0x01;
-        COUNT(a) = 0;
+        o->live = 0;
         a->resume = SEND_FRAME;
         return 1;
     case DROP_TIMER:
@@ -136,7 +122,7 @@ int Kind97Start(Actor *a)
     case SEND_FRAME: {
         int taken;
 
-        if (COUNT(a) >= 4 || o->busy || --o->timer)
+        if (o->live >= 4 || o->busy || --o->timer)
             return 1;
         o->timer++;
         if (!in_window((a->spawn_byte & 0x11) ? K97_PAIR_WINDOW_A : K97_PAIR_WINDOW_B))
@@ -144,7 +130,7 @@ int Kind97Start(Actor *a)
         taken = ActorFreeListTake(2);
         if (taken < 0)
             return 1;
-        TAKEN(a) = (uint8_t)taken;
+        o->taken = (uint8_t)taken;
         CarrierPairSend(a);
         a->resume = SEND_AWAIT;
         return 1;

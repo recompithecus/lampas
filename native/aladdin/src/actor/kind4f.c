@@ -12,17 +12,9 @@
 #include "actor/kinds_c.h"
 #include "data/kinds_c_tables.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of a pause */
-    uint8_t bit;                /* +$41: its bit in g.opened_flags */
-    uint8_t struck;             /* +$42: set when it is struck (by its wait routine), or at once when already open */
-} Kind4FOwn;
-
-_Static_assert(sizeof(Kind4FOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind4FOwn *own(Actor *a) { return (Kind4FOwn *)a->own.bytes; }
+/* its own bytes (kind_own.h) */
+/* (its flag's bit is own.flag.mask, ActorVariantChildStep's) */
+static Kind4FOwn *own(Actor *a) { return &a->own.k4f; }
 
 enum {
     CLOSED = ACTOR_RESUME_OWN,  /* each frame until it is struck */
@@ -46,8 +38,8 @@ static int start(Actor *a)
     a->flags |= 0x90;
     a->look |= 0x0200;
     o->struck = 0;
-    o->bit = k4f_opened_bit((uint8_t)(a->spawn_byte & 0x03));
-    if (o->bit & g.opened_flags) {
+    a->own.flag.mask = k4f_opened_bit((uint8_t)(a->spawn_byte & 0x03));
+    if (a->own.flag.mask & g.opened_flags) {
         o->struck++;
         AnimStart(a, 0x0A);
         a->resume = STAY;

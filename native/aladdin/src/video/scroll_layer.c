@@ -4,7 +4,7 @@
  * A layer's video map holds a little more than the screen. As the layer
  * scrolls, the column or row of tiles about to come into view is drawn from
  * the level's map: the screen map (g.screen_map.places) places screens, each 16 by
- * 16 metatiles kept in the level tiles (the unpack buffer from its start),
+ * 16 metatiles kept in the level tiles (g.level_tiles),
  * each metatile 2 by 2 tiles in the level's metatiles. Each layer record
  * (g.layers: 0 the play field, 1 the backdrop) keeps four edges, each a
  * place in its video map and the same place in the level's map, and steps
@@ -147,17 +147,11 @@ static void layer_queue(int layer, int rows)
 static void edge_step_left(ScrollLayer *l, int e)
 {
     ScrollEdge *edge = &l->edge[e];
-    uint8_t lo, hi;
+    uint8_t lo;
 
     if (!(l->edges & edge_bit[e]))
         return;
-    lo = (uint8_t)(edge->tilemap - 1);
-    hi = (uint8_t)(edge->tilemap >> 8);
-    if ((lo & 0x1F) == 0x1F) {
-        lo = (uint8_t)((uint8_t)(lo + 1) | 0x1F);
-        hi ^= 0x04;
-    }
-    edge->tilemap = (uint16_t)(hi << 8 | lo);
+    edge->column = (uint8_t)((edge->column - 1u) & 63u);
     edge->half ^= 0x02;
     if (!(edge->half & 0x02))
         return;
@@ -181,13 +175,9 @@ static void edge_step_left(ScrollLayer *l, int e)
 static void edge_step_right(ScrollLayer *l, int e)
 {
     ScrollEdge *edge = &l->edge[e];
-    uint8_t lo = (uint8_t)(edge->tilemap + 1), hi = (uint8_t)(edge->tilemap >> 8);
+    uint8_t lo;
 
-    if ((lo & 0x1F) == 0) {
-        lo = (uint8_t)((uint8_t)(lo - 1) & 0xE0);
-        hi ^= 0x04;
-    }
-    edge->tilemap = (uint16_t)(hi << 8 | lo);
+    edge->column = (uint8_t)((edge->column + 1u) & 63u);
     edge->half ^= 0x02;
     if (edge->half & 0x02)
         return;
@@ -221,13 +211,10 @@ static void edge_step_right_if_drawn(ScrollLayer *l, int e)
 static void edge_step_up(ScrollLayer *l, int e)
 {
     ScrollEdge *edge = &l->edge[e];
-    uint16_t t = edge->tilemap;
 
     if (!(l->edges & edge_bit[e]))
         return;
-    edge->tilemap = (uint16_t)(t - 0x0020);
-    if ((edge->tilemap & 0x03E0) == 0x03E0)
-        edge->tilemap = (uint16_t)((t ^ l->screen_flip) | 0x03E0);
+    edge->row = (uint8_t)((edge->row - 1u) & 31u);
     edge->half ^= 0x0004;
     if (!(edge->half & 0x0004))
         return;
@@ -247,13 +234,10 @@ static void edge_step_up(ScrollLayer *l, int e)
 static void edge_step_down(ScrollLayer *l, int e)
 {
     ScrollEdge *edge = &l->edge[e];
-    uint16_t t = edge->tilemap;
 
     if (!(l->edges & edge_bit[e]))
         return;
-    edge->tilemap = (uint16_t)(t + 0x0020);
-    if ((edge->tilemap & 0x03E0) == 0)
-        edge->tilemap = (uint16_t)((t ^ l->screen_flip) & 0xFC1F);
+    edge->row = (uint8_t)((edge->row + 1u) & 31u);
     edge->half ^= 0x0004;
     if (edge->half & 0x0004)
         return;
@@ -313,26 +297,11 @@ static void layer_setup(int layer)
     LayerSetupEntry e = layer_setup_entry((unsigned)layer);
 
     l->map_base = (uint16_t)((l->map_base & 0x00FF) | e.map_base_high << 8);
-    l->tilemap_base = (uint16_t)((l->tilemap_base & 0x00FF) | e.tilemap_base_high << 8);
-    l->tilemap_mask = e.tilemap_mask;
-    l->screen_flip = (uint16_t)((l->screen_flip & 0x00FF) | e.screen_flip_high << 8);
     l->column_length = (uint16_t)((l->column_length & 0xFF00) | e.column_length);
     l->row_length = (uint16_t)((l->row_length & 0xFF00) | e.row_length);
     l->metatile = (uint16_t)((l->metatile & 0x00FF) | 0x8000);
     l->metatiles = level_metatiles(g.map_level);   /* the bank LevelMapBuild noted ($005C), for the level it built */
     l->edges = 0x0F;
-}
-
-/*
- * @routine 81:C177 TilemapWord
- * WHAT IT DOES: Gives the video map word address, in the play field's 64 by
- * 32 map, of the tile at a pixel position: the column from x bits 3-7, the
- * row from y bits 3-7, the second screen from x bit 8, over $4800.
- * HOW: TilemapWordLong (81:C173), its call for other banks, is this.
- */
-uint16_t TilemapWord(uint16_t x, uint16_t y)
-{
-    return (uint16_t)(0x4800 | (x & 0x0100 ? 0x0400 : 0) | (y & 0x00F8) << 2 | (x & 0x00FF) >> 3);
 }
 
 /*
@@ -355,13 +324,14 @@ static void edge_map_place(ScrollLayer *l, int e, uint16_t x, uint16_t y)
 
 /*
  * @routine 81:C163 EdgePlaceAt
- * WHAT IT DOES: Puts a layer's edge at a pixel position: its video map word
- * (TilemapWord, kept to the layer's mask, with its base bits) and its place
- * in the level's map.
+ * WHAT IT DOES: Puts a layer's edge at a pixel position: its video map cell
+ * (column from x bits 3-8, row from y bits 3-7; TilemapWord 81:C177 folded
+ * in) and its place in the level's map.
  */
 static void edge_place_at(ScrollLayer *l, int e, uint16_t x, uint16_t y)
 {
-    l->edge[e].tilemap = (uint16_t)((TilemapWord(x, y) & l->tilemap_mask) | l->tilemap_base);
+    l->edge[e].column = (uint8_t)(x >> 3 & 63u);
+    l->edge[e].row = (uint8_t)(y >> 3 & 31u);
     edge_map_place(l, e, x, y);
 }
 
@@ -418,8 +388,7 @@ void LayersSetup(void)
 static void column_tiles(ScrollLayer *l, const ScrollEdge *edge)
 {
     uint16_t map = edge->map, block = edge->block, half = edge->half, left = l->column_length;
-    uint16_t t = (uint16_t)((edge->tilemap & 0xFBFF) >> 5);
-    unsigned at = (unsigned)(((t & 0x0040) ? (t | 0x0020) : t) << 1 & 0x003F);
+    unsigned at = 2u * edge->row;             /* the ring's byte offset: from the edge's row */
 
     for (;;) {                                   /* each screen down */
         l->block = screen_at(map);
@@ -450,7 +419,7 @@ static void layer_draw_column(ScrollLayer *l, unsigned side)
     ScrollEdge *edge = &l->edge[side_edge(side)];
 
     column_tiles(l, edge);
-    l->column_to = (uint16_t)((edge->tilemap & 0x041F) | l->tilemap_base);
+    l->column_at = edge->column;
     l->column_parts = (uint8_t)((uint8_t)l->column_length >= 0x21 ? 2 : 1);
 }
 
@@ -466,8 +435,7 @@ static void layer_draw_column(ScrollLayer *l, unsigned side)
 static void row_tiles(ScrollLayer *l, const ScrollEdge *edge)
 {
     uint16_t map = edge->map, block = edge->block, half = edge->half, left = l->row_length;
-    uint16_t t = (uint16_t)(edge->tilemap & 0x041F);
-    unsigned at = (unsigned)((((t & 0x0400) ? (t | 0x0020) : t) & 0x007F) << 1);
+    unsigned at = 2u * edge->column;          /* the ring's byte offset: from the edge's column */
 
     for (;;) {                                   /* each screen across */
         l->block = screen_at(map);
@@ -499,7 +467,7 @@ static void layer_draw_row(ScrollLayer *l, unsigned side)
     ScrollEdge *edge = &l->edge[side_edge(2 + side)];
 
     row_tiles(l, edge);
-    l->row_to = (uint16_t)((edge->tilemap & 0x0BE0 & l->tilemap_mask) | l->tilemap_base);
+    l->row_at = edge->row;
     l->row_parts = 2;
 }
 
@@ -554,36 +522,38 @@ void LayersScroll(void)
     draw_queued(1);
 }
 
-/* a ring of map words as the original's bytes, low byte first */
-static void ring_bytes(const uint16_t *words, unsigned n, uint8_t *bytes)
+/* The map and first cell (x, y) a part's map word address names: the layer record keeps the original's addresses (its
+   edges step through them), so they are named here as they are written; 0 (reported once) if one is not a place in a
+   scroll layer's map at its screen's top (a column) or its screen's left (a row) */
+/* the video map a layer draws into: the play field's BG1, the backdrop's BG2 */
+static VideoMap layer_map(const ScrollLayer *l)
 {
-    for (unsigned i = 0; i < n; i++) {
-        bytes[2 * i] = (uint8_t)words[i];
-        bytes[2 * i + 1] = (uint8_t)(words[i] >> 8);
-    }
+    return l == &g.layers[0] ? VIDEO_MAP_FRONT : VIDEO_MAP_BACK;
 }
 
 /*
  * @routine 80:837B LayerCopyToVram
  * WHAT IT DOES: Copies a layer's drawn column and row, if any, into its
- * video map, 32 words a part: the column down, the address stepping a row
- * at a time; the row across, its second part to the other screen ($0400
- * on). Each copied, its part count is cleared.
+ * video map, 32 cells a part: the column down from the top of its screen;
+ * the row across its screen, its second part across the other screen. Each
+ * copied, its part count is cleared.
  * HOW: A column's second part (a column longer than 32 tiles) is the
  * record's bytes after the 32-word ring, which nothing writes; no layer's
  * set-up gives one (both columns are 32 tiles), so it is reported and left
- * out.
+ * out. A column starts at its screen's top row (the record's address keeps
+ * the column's bits alone, $041F), and a row at its screen's first column;
+ * one that did not would run on into the next column or row, and is
+ * reported and left out.
  */
 static void layer_copy_to_vram(ScrollLayer *l)
 {
-    uint8_t bytes[2 * 32];
+    VideoMap map = layer_map(l);
 
     if (l->column_parts) {
         uint8_t parts = l->column_parts;
 
         l->column_parts = 0;
-        ring_bytes(l->column, 32, bytes);
-        vram_write_stepped(l->column_to, bytes, 32, 32);
+        video_map_put(map, l->column_at, 0, 1, 32, l->column);
         if (parts > 1) {
             static int told;
 
@@ -597,12 +567,9 @@ static void layer_copy_to_vram(ScrollLayer *l)
         uint8_t parts = l->row_parts;
 
         l->row_parts = 0;
-        ring_bytes(l->row, 32, bytes);
-        vram_write(l->row_to, bytes, 32, VRAM_WORDS);
-        if (parts > 1) {
-            ring_bytes(l->row + 32, 32, bytes);
-            vram_write((uint16_t)(l->row_to ^ 0x0400), bytes, 32, VRAM_WORDS);
-        }
+        video_map_put(map, 0, l->row_at, 32, 1, l->row);
+        if (parts > 1)
+            video_map_put(map, 32, l->row_at, 32, 1, l->row + 32);
     }
 }
 

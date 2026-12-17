@@ -13,7 +13,6 @@
 
 #define FADE_SLOT 1
 #define PLAY_DEMO 2             /* g.play_mode */
-#define START_HIGH 0x10         /* Start, in a pad word's high byte */
 
 enum { START_LOAD, START_LOOP };
 
@@ -45,12 +44,13 @@ enum { LOOP_STEP, LOOP_PAUSE, LOOP_WAITED };
 /*
  * @routine 81:82CF PlayLoop
  * WHAT IT DOES: The play loop: each turn a frame of play and the frame's
- * checks, then the wait for the next frame (and on while the VRAM queue
- * still waits); a demo ends when Start is pressed or its frames run out,
+ * checks, then the wait for the next frame; a demo ends when Start is pressed or its frames run out,
  * and the title comes back.
  * HOW: FrameStep (an actor's TaskExec ends the turn there), RestartPointCheck,
- * LevelExitCheck, HudRefresh, PauseCheck; a frame's wait, again while
- * vram_queue_pending is set. In a demo: Start newly pressed, or the demo's
+ * LevelExitCheck, HudRefresh, PauseCheck; a frame's wait (the original
+ * waits again while its VRAM queue's mark, $0858, is set: its NMI cleared
+ * the mark in the frame that set it, so that wait never waited, and the
+ * queue is gone). In a demo: Start newly pressed, or the demo's
  * frames counted down to 0, TaskExec TitleAfterFadeOut. (The original
  * waits g.play_wait ($03FB) frames when that byte is nonzero: the chain
  * scene's jump (PlayerSceneCued) sets it to 8, and the copier check would
@@ -79,11 +79,9 @@ TaskRun PlayLoop(Task *t)
             *at = LOOP_WAITED;
             return task_wait(t, g.play_wait ? g.play_wait : 1);
         case LOOP_WAITED:
-            if (g.vram_queue_pending)
-                return task_wait(t, g.play_wait ? g.play_wait : 1);
             *at = LOOP_STEP;
             if (g.play_mode == PLAY_DEMO
-                && (((g.pad1_pressed >> 8) & START_HIGH) || --g.demo_frames_left == 0))
+                && ((g.pad1_pressed & PAD_START) || --g.demo_frames_left == 0))
                 return task_exec(t, TASK_ENTRY_TITLE_AFTER_FADE_OUT);
             break;
         }

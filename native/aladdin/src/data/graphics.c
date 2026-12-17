@@ -1,178 +1,145 @@
 /*
- * graphics.c: the shared graphics formats: the palette loads, packed
- * graphics, the level graphics lists, the unpack sets (data.h).
+ * graphics.c: the shared graphics: the palette loads, the level graphics lists, the unpack sets and the animation sets'
+ * graphics (data.h). The graphics are in game.dat already unpacked, in one blob, each piece once.
  */
 #include <stdio.h>
 
 #include "data/data.h"
-#include "data/data_internal.h"
+#include "data/store.h"
 
-/* PaletteLoad's table at $84:C000: 98 entries of 6 bytes (where the colours
-   are, from $84:C000; how many words; the byte offset in the palette), then
-   the colours (the first entry's start at $84:C24C ends the table). The
-   original's sums are kept to 16 bits in bank $84. */
-#define PALETTE_LOADS_BANK 0x84
-#define PALETTE_LOADS_ADDR 0xC000
+/* every set byte, with its first 256 colours (as many as a palette takes) or as many as it has */
+#define PALETTE_SETS 256
+#define PALETTE_COLOURS 256
 
-static uint16_t palette_entry(uint8_t set, unsigned field)
+typedef struct PaletteLoadSet {
+    uint16_t count;
+    uint8_t first;
+    uint16_t colour[PALETTE_COLOURS];
+} PaletteLoadSet;
+
+static PaletteLoadSet palette_loads[PALETTE_SETS];
+
+/* a piece of graphics in the blob: the converter unpacked each once, identical pieces sharing a place */
+typedef struct GraphicsRef { uint32_t at, length; } GraphicsRef;
+
+static uint8_t *graphics_blob;
+static uint32_t graphics_blob_bytes;
+
+typedef struct LevelVramStored {
+    GraphicsRef graphics;
+    uint16_t bytes;
+    VideoPlaces to;
+} LevelVramStored;
+
+typedef struct LevelGraphics {
+    uint32_t vram_count;
+    LevelVramStored *vram;
+    GraphicsRef kept;           /* the kept parts, one after another */
+} LevelGraphics;
+
+static LevelGraphics level_graphics[LEVEL_GRAPHICS];
+
+typedef struct UnpackSetStored { uint16_t to; GraphicsRef graphics; } UnpackSetStored;
+static UnpackSetStored unpack_sets[256];
+
+#define VARIANTS 4
+typedef struct AnimSetStored { GraphicsRef graphics; uint16_t length; } AnimSetStored;
+static AnimSetStored anim_graphics[256];
+static uint8_t anim_variants[256][VARIANTS];
+
+void graphics_store(Store *s)
 {
-    return cart16(cart_offset(PALETTE_LOADS_BANK, (uint16_t)(PALETTE_LOADS_ADDR + 6u * set + 2u * field)));
+    store_list(s, &graphics_blob, 1, &graphics_blob_bytes);
+    STORE(s, palette_loads);
+    for (unsigned level = 0; level < LEVEL_GRAPHICS; level++) {
+        LevelGraphics *l = &level_graphics[level];
+
+        store_list(s, &l->vram, sizeof *l->vram, &l->vram_count);
+        STORE(s, l->kept);
+    }
+    STORE(s, unpack_sets);
+    STORE(s, anim_graphics);
+    STORE(s, anim_variants);
 }
 
-uint16_t palette_load_count(uint8_t set) { return palette_entry(set, 1); }
-uint8_t palette_load_first(uint8_t set) { return (uint8_t)(palette_entry(set, 2) >> 1); }
+static GraphicsPiece piece_of(GraphicsRef r)
+{
+    GraphicsPiece p;
+
+    p.bytes = graphics_blob + (r.at <= graphics_blob_bytes ? r.at : 0);
+    p.length = r.length <= graphics_blob_bytes - (uint32_t)(p.bytes - graphics_blob) ? r.length : 0;
+    return p;
+}
+
+uint16_t palette_load_count(uint8_t set) { return palette_loads[set].count; }
+uint8_t palette_load_first(uint8_t set) { return palette_loads[set].first; }
 
 uint16_t palette_load_colour(uint8_t set, uint16_t i)
 {
-    return cart16(cart_offset(PALETTE_LOADS_BANK, (uint16_t)(PALETTE_LOADS_ADDR + palette_entry(set, 0) + 2u * i)));
+    return i < PALETTE_COLOURS ? palette_loads[set].colour[i] : 0;
 }
 
-/* ---- packed graphics ---- */
-
-/* the original's group count for a length in bytes: rounded up, in 16 bits */
-static uint16_t groups_of(uint16_t length)
-{
-    return (uint16_t)(((uint16_t)(length + 7u) & 0xFFF8u) >> 3);
-}
-
-/* a source the original names by its bank and offset; it reads on past
-   $FFFF at $8000 of the next bank, which is the next byte of the image */
-static DataRef ref_at(uint8_t bank, uint16_t addr)
-{
-    DataRef r;
-
-    r.at = cart_offset(bank, addr);
-    return r;
-}
-
-uint32_t unpack_graphics(PackedGraphics p, uint8_t *out)
-{
-    uint32_t at = p.src.at, n = 0;
-    uint16_t g;
-    int i;
-
-    for (g = 0; g < p.groups; g++) {
-        uint8_t flags = cart8(at++), fill = cart8(at++);
-
-        for (i = 0; i < 8; i++, flags = (uint8_t)(flags << 1))
-            out[n++] = flags & 0x80 ? cart8(at++) : fill;
-    }
-    return n;
-}
-
-/* LevelGraphicsLoad's table at $80:DF98: per level a word, its list's
-   offset from $DF98. A list: a count byte, then 7-byte parts (source offset,
-   bank, length in bytes, VRAM address) from the byte after it; then a count
-   byte, then 5-byte parts (source offset, bank, length) from the byte after
-   it. (The record's comment names bank $81; the routine runs with DB = $80
-   and its bytes there are the table.) */
-#define LEVEL_GFX_BANK 0x80
-#define LEVEL_GFX_ADDR 0xDF98
-
-static uint16_t level_list(uint16_t level)
-{
-    return cart16(cart_offset(LEVEL_GFX_BANK, (uint16_t)(LEVEL_GFX_ADDR + 2u * level)));
-}
-
-static uint8_t lg8(uint16_t at) { return cart8(cart_offset(LEVEL_GFX_BANK, (uint16_t)(LEVEL_GFX_ADDR + at))); }
-static uint16_t lg16(uint16_t at) { return cart16(cart_offset(LEVEL_GFX_BANK, (uint16_t)(LEVEL_GFX_ADDR + at))); }
-
-unsigned level_vram_parts(uint16_t level) { return lg8(level_list(level)); }
+unsigned level_vram_parts(uint16_t level) { return level < LEVEL_GRAPHICS ? level_graphics[level].vram_count : 0; }
 
 LevelVramPart level_vram_part(uint16_t level, unsigned i)
 {
-    uint16_t e = (uint16_t)(level_list(level) + 7u * i);
-    LevelVramPart p;
+    LevelVramPart out = { { graphics_blob, 0 }, 0, { 0 } };
 
-    p.bytes = lg16((uint16_t)(e + 4));
-    p.packed.src = ref_at(lg8((uint16_t)(e + 3)), lg16((uint16_t)(e + 1)));
-    p.packed.groups = groups_of(p.bytes);
-    p.to = lg16((uint16_t)(e + 6));
-    return p;
+    if (level < LEVEL_GRAPHICS && i < level_graphics[level].vram_count) {
+        const LevelVramStored *p = &level_graphics[level].vram[i];
+
+        out.graphics = piece_of(p->graphics);
+        out.bytes = p->bytes;
+        out.to = p->to;
+    }
+    return out;
 }
 
-static uint16_t kept_list(uint16_t level)
+GraphicsPiece level_kept_graphics(uint16_t level)
 {
-    return (uint16_t)(level_list(level) + 7u * level_vram_parts(level));
+    GraphicsRef none = { 0, 0 };
+
+    return piece_of(level < LEVEL_GRAPHICS ? level_graphics[level].kept : none);
 }
-
-/* with no parts to video memory the original ends there and keeps none */
-unsigned level_kept_parts(uint16_t level)
-{
-    return level_vram_parts(level) ? lg8((uint16_t)(kept_list(level) + 1)) : 0;
-}
-
-PackedGraphics level_kept_part(uint16_t level, unsigned i)
-{
-    uint16_t e = (uint16_t)(kept_list(level) + 5u * i);
-    PackedGraphics p;
-
-    p.src = ref_at(lg8((uint16_t)(e + 4)), lg16((uint16_t)(e + 2)));
-    p.groups = groups_of(lg16((uint16_t)(e + 5)));
-    return p;
-}
-
-/* UnpackSetBegin's table at $80:F039: 7 bytes a set (where it goes in bank
-   $7F, source offset, bank, length in bytes) */
-#define UNPACK_SETS_BANK 0x80
-#define UNPACK_SETS_ADDR 0xF039
 
 UnpackSetEntry unpack_set(uint8_t set)
 {
-    uint32_t e = cart_offset(UNPACK_SETS_BANK, (uint16_t)(UNPACK_SETS_ADDR + 7u * set));
-    UnpackSetEntry u;
+    UnpackSetEntry e;
 
-    u.to = cart16(e);
-    u.packed.src = ref_at(cart8(e + 4), cart16(e + 2));
-    u.packed.groups = groups_of(cart16(e + 5));
-    return u;
+    e.to = unpack_sets[set].to;
+    e.graphics = piece_of(unpack_sets[set].graphics);
+    return e;
 }
-
-/* AnimSetGraphicsUnpack: a word per set at $82:AC18 + set * 2, its entry's
-   offset from $82:AC58; an entry is the length (low 14 bits), the source
-   offset and the bank. Long addresses, as the original's. */
-#define ANIM_GFX_BANK 0x82
-#define ANIM_GFX_ENTRIES 0xAC18
-#define ANIM_GFX_PARTS 0xAC58
 
 AnimSetGraphics anim_set_graphics(uint8_t set)
 {
-    uint16_t x = cart16(cart_offset(ANIM_GFX_BANK, (uint16_t)(ANIM_GFX_ENTRIES + 2u * set)));
-    uint32_t e = cart_offset(ANIM_GFX_BANK, (uint16_t)(ANIM_GFX_PARTS + x));
     AnimSetGraphics a;
 
-    a.length = cart16(e);
-    a.packed.groups = (uint16_t)((a.length & 0x3FFFu) >> 3);
-    a.packed.src = ref_at(cart8(e + 4), cart16(e + 2));
+    a.graphics = piece_of(anim_graphics[set].graphics);
+    a.length = anim_graphics[set].length;
     return a;
 }
 
-static uint16_t anim_entry(uint8_t set)
+static void kind_asked(uint8_t kind)
 {
     static int said;
 
-    if (set < 32 && !said) {
+    if (kind < 32 && !said) {
         said = 1;
-        fprintf(stderr, "data: actor graphics asked for kind %u: entries below 32 lie in code no trace reads\n", set);
+        fprintf(stderr, "data: actor graphics asked for kind %u: entries below 32 lie in code no trace reads\n", kind);
     }
-    return cart16(cart_offset(ANIM_GFX_BANK, (uint16_t)(ANIM_GFX_ENTRIES + 2u * set)));
 }
 
-PackedGraphics actor_graphics(uint8_t kind, uint8_t *extra_slots)
+GraphicsPiece actor_graphics(uint8_t kind, uint8_t *extra_slots)
 {
-    AnimSetGraphics a;
-
-    (void)anim_entry(kind);
-    a = anim_set_graphics(kind);
+    kind_asked(kind);
     if (extra_slots)
-        *extra_slots = (uint8_t)(a.length >> 14);
-    return a.packed;
+        *extra_slots = (uint8_t)(anim_graphics[kind].length >> 14);
+    return piece_of(anim_graphics[kind].graphics);
 }
 
-/* the original's long sum: $82:AC5D + (the entry's offset + the variant, in 16 bits) */
 uint8_t actor_graphics_variant_byte(uint8_t kind, uint8_t variant)
 {
-    uint32_t at = ((uint32_t)ANIM_GFX_BANK << 16 | (ANIM_GFX_PARTS + 5u)) + (uint16_t)(anim_entry(kind) + variant);
-
-    return cart8(cart_offset((uint8_t)(at >> 16), (uint16_t)at));
+    kind_asked(kind);
+    return anim_variants[kind][variant % VARIANTS];
 }

@@ -1,7 +1,7 @@
 /*
  * level_picture.c: a level's picture composed from the cartridge's level data (level_picture.h). The level is loaded as
- * LevelLoad does it (the same calls), the video memory writes are kept in a copy (DevVramShadow, video.c), and the play
- * field and the backdrop are drawn from the screen map, the metatiles, the tiles and the palette as the load left them,
+ * LevelLoad does it (the same calls), from empty tiles and maps, and the play field and the backdrop are drawn from the
+ * screen map, the metatiles, the layers' tiles as the load wrote them (video_layer_tiles) and the palette,
  * in Mode 1's order: field high priority, backdrop high priority, field, backdrop. Sprites, text and the status line are
  * not in it. Nothing of the original's. Moved here from the developer's map dump (system/dev_mapdump.c), which uses it.
  */
@@ -28,8 +28,8 @@
 #define TRANSPARENT_MAGENTA 0xFF00FFu
 #define EMPTY_GREY 0x404040u
 
-uint16_t *DevVramShadow;
-static uint16_t vram[PIC_VRAM_WORDS];
+static const uint8_t *layer_tiles;     /* the layers' tiles, 32 bytes a tile, after PicLevelLoad */
+static uint32_t layer_tile_count;
 
 Pic PicNew(int w, int h)
 {
@@ -65,19 +65,18 @@ unsigned PicLayerPixels(uint32_t position)
     return (position >> 8) & 0xFFFFu;
 }
 
-const uint16_t *PicVram(void)
-{
-    return vram;
-}
-
-/* the 4bpp pixel (0-15) at column x, row y of tile n of the low tile set (video address n * 16, a row a word for
-   planes 0 and 1, then the same 8 words on for planes 2 and 3) */
+/* the 4bpp pixel (0-15) at column x, row y of tile n of the layers' tiles (32 bytes, SNES planar: a row's planes 0
+   and 1 in bytes 2y, 2y + 1, then its planes 2 and 3 16 bytes on) */
 static unsigned tile_pixel(unsigned n, unsigned x, unsigned y)
 {
-    unsigned base = (n * 16u) & (PIC_VRAM_WORDS - 1), bit = 7 - x;
-    uint16_t lo = vram[base + y], hi = vram[(base + 8 + y) & (PIC_VRAM_WORDS - 1)];
+    const uint8_t *t;
+    unsigned bit = 7 - x;
 
-    return (lo >> bit & 1u) | (lo >> (8 + bit) & 1u) << 1 | (hi >> bit & 1u) << 2 | (hi >> (8 + bit) & 1u) << 3;
+    if (!layer_tiles || n >= layer_tile_count)
+        return 0;
+    t = layer_tiles + 32u * n;
+    return (t[2 * y] >> bit & 1u) | (t[2 * y + 1] >> bit & 1u) << 1 | (t[16 + 2 * y] >> bit & 1u) << 2
+           | (t[16 + 2 * y + 1] >> bit & 1u) << 3;
 }
 
 /* a map word's 8 x 8 tile into the picture at x, y; colour 0 as `zero` says */
@@ -171,8 +170,12 @@ Pic PicCompose(const Pic *field, const Pic *back, int ox, int oy)
 
 void PicLevelLoad(unsigned level, PicLoaded *loaded)
 {
-    memset(vram, 0, sizeof vram);
-    DevVramShadow = vram;
+    static const uint8_t no_tiles[1024 * 32];
+
+    /* the tiles and the backdrop's maps empty first, so the picture has only what this level's load wrote */
+    video_tiles_put(VIDEO_TILES_LOW, 0, no_tiles, 1024);
+    video_map_fill(VIDEO_MAP_BACK, 0, 0, 64, 32, 0);
+    video_map_fill(VIDEO_MAP_BACK_TALL, 0, 0, 64, 64, 0);
     g.level = (uint16_t)level;
     g.level_restart = 0;
     LevelRamSetup();
@@ -189,11 +192,7 @@ void PicLevelLoad(unsigned level, PicLoaded *loaded)
     BgFollowLayers();
     loaded->back_x = PicLayerPixels(g.layers[1].scroll_x);
     loaded->back_y = PicLayerPixels(g.layers[1].scroll_y);
-}
-
-void PicShadowOff(void)
-{
-    DevVramShadow = NULL;
+    layer_tiles = video_layer_tiles(&layer_tile_count);
 }
 
 int LevelPicture(unsigned level, uint32_t *rgb)
@@ -235,7 +234,6 @@ int LevelPicture(unsigned level, uint32_t *rgb)
     PicFree(&field);
     PicFree(&back);
     PicFree(&both);
-    PicShadowOff();
     return 1;
 }
 

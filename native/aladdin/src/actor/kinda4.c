@@ -12,9 +12,7 @@
 #include "audio/sound.h"
 #include "data/kinds_d_tables.h"
 
-/* its own bytes */
-#define COUNT OWN_40            /* way 4: frames of its flight */
-#define LEFT OWN_41             /* frames left of a step; way 2's shake: its entry */
+/* its own bytes: own.ka4 (count, left) */
 
 enum {
     PULSE_OFF = ACTOR_RESUME_OWN,   /* way 0: hidden until the cue */
@@ -125,24 +123,24 @@ int KindA4Start(Actor *a)
     case PULSE_OFF:
         if (!g.screen_cue)
             return 1;
-        a->own.bytes[LEFT] = 0x7F;
+        a->own.ka4.left = 0x7F;
         a->resume = PULSE_STEADY;
         return 1;
     case PULSE_STEADY:
         if (!g.screen_cue)
             return pulse_off(a);
-        if (--a->own.bytes[LEFT])
+        if (--a->own.ka4.left)
             return 1;
-        a->own.bytes[LEFT] = 0x20;
+        a->own.ka4.left = 0x20;
         a->resume = PULSE_BLINK;
         return 1;
     case PULSE_BLINK:
         if (!g.screen_cue)
             return pulse_off(a);
-        if (--a->own.bytes[LEFT])
+        if (--a->own.ka4.left)
             return 1;
         a->anim_flags ^= 0x08;
-        a->own.bytes[LEFT] = 0x20;
+        a->own.ka4.left = 0x20;
         return 1;
 
     case DROP_STEP:
@@ -154,31 +152,31 @@ int KindA4Start(Actor *a)
         SoundQueueAdd(0x41);
         AnimStart(a, 1);
         ActorSpeedYSetGravity(a, 0xFF, 0x8A);
-        a->own.bytes[LEFT] = 0x20;
+        a->own.ka4.left = 0x20;
         a->resume = DROP_FALL;
         return 1;
     case DROP_FALL:
         ActorFallAgainst(a);
-        if (--a->own.bytes[LEFT])
+        if (--a->own.ka4.left)
             return 1;
         a->resume = DROP_SETTLE;
         return 0x0A;
     case DROP_SETTLE:
-        a->own.bytes[LEFT] = 0x05;
+        a->own.ka4.left = 0x05;
         a->resume = DROP_SINK;
         return 1;
     case DROP_SINK:
         g.genie_screen_y = (uint16_t)(g.genie_screen_y + 0x10);
-        if (--a->own.bytes[LEFT])
+        if (--a->own.ka4.left)
             return 1;
-        a->own.bytes[LEFT] = 0x08;
+        a->own.ka4.left = 0x08;
         a->resume = DROP_SHAKE;
         return 1;
     case DROP_SHAKE:
-        g.genie_screen_y = (uint16_t)(g.genie_screen_y + ka4_shake(a->own.bytes[LEFT]));
-        if (a->own.bytes[LEFT] == 0x05)
+        g.genie_screen_y = (uint16_t)(g.genie_screen_y + ka4_shake(a->own.ka4.left));
+        if (a->own.ka4.left == 0x05)
             SoundQueueAdd(0x3A);
-        if (!(--a->own.bytes[LEFT] & 0x80))
+        if (!(--a->own.ka4.left & 0x80))
             return 1;
         SoundQueueAdd(0x3A);
         return ActorEndPlaced(a);
@@ -198,12 +196,12 @@ int KindA4Start(Actor *a)
         AnimStart(a, 3);
         y_low_set(a, (uint8_t)(pixels(a->y) - 4));
         SoundQueueAdd(0x42);
-        a->own.bytes[COUNT] = 0x11;
+        a->own.ka4.count = 0x11;
         ActorFly(a);
         a->resume = RISE_FLY;
         return 1;
     case RISE_FLY:
-        if (--a->own.bytes[COUNT]) {
+        if (--a->own.ka4.count) {
             ActorFly(a);
             return 1;
         }

@@ -1,20 +1,23 @@
-/* aladdin.c: the game's data, cart.dat, from the player's ROM: the image of
- * the cartridge the game loads at start-up (native/aladdin/src/data/data.c),
- * exactly as native/aladdin/tools/extract_assets.py writes it.
+/* aladdin.c: the game's data, game.dat, from the player's ROM: the tables and
+ * streams the game loads at start-up (native/aladdin/src/data/data.c), made by
+ * the game's own converter (native/aladdin/tools/convert), exactly as
+ * native/aladdin/tools/extract_assets.py makes it.
  *
- * Each range of the ROM the game reads at its own place, 0 everywhere else
- * (where the original's code was): the ranges are the game's own list
- * (native/aladdin/tools/assets.csv), written into the builder's build as
- * cart_table.h by builder/build.sh, so they and the payload's game always
- * agree. */
+ * The converter reads an image holding each range of the ROM the game's data
+ * is in and 0 everywhere else (where the original's code was): the ranges are
+ * the game's own list (native/aladdin/tools/assets.csv), written into the
+ * builder's build as cart_table.h by builder/build.sh, so they, the converter
+ * and the payload's game always agree. */
 #include <stdlib.h>
 #include <string.h>
 #include "rb_int.h"
 #include "cart_table.h"
+#include "convert.h"
 
-uint8_t *rb_cart(const uint8_t *rom, size_t *n, char *err, size_t errlen)
+uint8_t *rb_game_data(const uint8_t *rom, size_t *n, char *err, size_t errlen)
 {
     uint8_t *img = calloc(1, RB_ROM_SIZE);
+    uint8_t *data;
     int i;
 
     if (!img) {
@@ -31,6 +34,9 @@ uint8_t *rb_cart(const uint8_t *rom, size_t *n, char *err, size_t errlen)
         }
         memcpy(img + start, rom + start, end - start);
     }
-    *n = RB_ROM_SIZE;
-    return img;
+    data = aladdin_convert(img, n);
+    free(img);
+    if (!data)
+        rb_err(err, errlen, "the game's data could not be made from the ROM");
+    return data;
 }

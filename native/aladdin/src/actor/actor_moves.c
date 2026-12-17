@@ -7,16 +7,12 @@
 /*
  * @routine 81:9D56 ActorKeepSpot
  * WHAT IT DOES: Keeps the actor's place: its x and y pixels into its own
- * $4C-$4D and $4E-$4F.
+ * $4C-$4D and $4E-$4F (own.spot.kept).
  */
 void ActorKeepSpot(Actor *a)
 {
-    uint16_t x = pixels(a->x), y = pixels(a->y);
-
-    a->own.bytes[OWN_4C] = (uint8_t)x;
-    a->own.bytes[OWN_4D] = (uint8_t)(x >> 8);
-    a->own.bytes[OWN_4E] = (uint8_t)y;
-    a->own.bytes[OWN_4F] = (uint8_t)(y >> 8);
+    a->own.spot.kept.x = pixels(a->x);
+    a->own.spot.kept.y = pixels(a->y);
 }
 
 /*

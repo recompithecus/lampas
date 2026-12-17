@@ -147,11 +147,11 @@ static TaskRun OpeningScene4Start(Task *t)
 static TaskRun OpeningScene5Start(Task *t)
 {
     (void)t;
-    NmiDisable();
+    FrameWorkOff();
     ScreenBlank();
     UnpackSet(0x27);
     VramCopy2(12);
-    NmiEnable();
+    FrameWorkOn();
     OpeningActorPlace(19);
     TaskCreate(STORY_TEXT_SLOT, 2, TASK_ENTRY_STORY_TEXT);
     PaletteCycleStart(0, 0x28);
@@ -248,7 +248,7 @@ static void scene_screen(uint8_t scene)
 {
     OpeningScene s = opening_scene(scene);
 
-    NmiDisable();
+    FrameWorkOff();
     ScreenBlank();
     OamBufferClear();
     ScrollStateClear();
@@ -267,7 +267,7 @@ static void scene_screen(uint8_t scene)
         VramCopy2(s.copy);
         PaletteLoad(s.palette);
     }
-    NmiEnable();
+    FrameWorkOn();
 }
 
 enum { STORY_START, STORY_WAITED, STORY_DARK, STORY_SCENE, STORY_SCENE_RUN, STORY_SCENE_DARK };
@@ -303,7 +303,7 @@ TaskRun OpeningStory(Task *t)
             r = Wait64Frames(t);
             if (r != TASK_GOES_ON)
                 return r;
-            NmiDisable();
+            FrameWorkOff();
             ScreenBlank();
             ScrollStateClear();
             OamBufferClear();
@@ -314,7 +314,7 @@ TaskRun OpeningStory(Task *t)
             UnpackSet(1);
             VramCopy(0);
             PaletteLoad(0x5A);
-            NmiEnable();
+            FrameWorkOn();
             g.main_layers = 0x17;
             t->param = 0;
             *at = STORY_SCENE;

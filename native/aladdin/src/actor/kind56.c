@@ -14,13 +14,8 @@
 #define RUN_SPEED 0x30          /* ActorSpeedXSet's entry for its runs */
 #define NEAR 0xEC               /* added to its x's low byte: it runs until that is below his */
 
-/* its own bytes: +$40, the frames left of its first run */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t steps;              /* +$40 */
-} Kind56Own;
-
-static inline Kind56Own *own(Actor *a) { return (Kind56Own *)a->own.bytes; }
+/* its own bytes: +$40, the frames left of its first run (own.k56) */
+static inline Kind56Own *own(Actor *a) { return &a->own.k56; }
 
 enum {
     WAIT_PLAYER = ACTOR_RESUME_OWN, /* each frame until he is right of x $0528 */

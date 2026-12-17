@@ -12,17 +12,12 @@
 #include "audio/sound.h"
 #include "data/actor_a_tables.h"
 #include "player/player.h"
+#include "video/video.h"
 
 int Kind70Start(Actor *a);      /* kind $70's start (kind70_start.c): this kind's second entry */
 
-#define STEP OWN_40             /* +$40: the spawner's offset in its list; else frames left of a stretch */
-#define PICTURE_AT OWN_41       /* +$41: the offset of its picture's frame */
-#define PICTURE_TIME OWN_42     /* +$42: frames left of the frame */
-#define RAMP OWN_43             /* +$43 (word): its gravity ramp, the high byte the gravity */
-#define PAIRS_AT OWN_47         /* +$47: its offset in the pairs */
-#define SOUND_TIME OWN_48       /* +$48: frames to Kind6EWait's next sound */
-#define QUIET OWN_49            /* +$49: nonzero, Kind6EWait sounds no more */
-#define KEPT_X OWN_4C           /* +$4C (word): its x kept while the touch is tested */
+/* its own bytes: kind_own.h's Kind6EOwn */
+static Kind6EOwn *own(Actor *a) { return &a->own.k6e; }
 
 #define LAYERS_WITH_BACKDROP 0x17   /* BG1, BG2, BG3 and sprites */
 #define LAYERS_NO_BACKDROP 0x15     /* BG1, BG3 and sprites */
@@ -45,25 +40,14 @@ static void ActorStepRight3(Actor *a)
     a->x = with_pixels(a->x, (uint16_t)(pixels(a->x) + 3));
 }
 
-static uint16_t own_word(const Actor *a, int at)
-{
-    return (uint16_t)(a->own.bytes[at] | a->own.bytes[at + 1] << 8);
-}
-
-static void own_word_set(Actor *a, int at, uint16_t v)
-{
-    a->own.bytes[at] = (uint8_t)v;
-    a->own.bytes[at + 1] = (uint8_t)(v >> 8);
-}
-
 /* the sound, the picture and the flags a mover starts with */
 static void mover_start(Actor *a)
 {
-    a->own.bytes[PICTURE_AT] = 0;
-    a->own.bytes[PICTURE_TIME] = 0;
+    own(a)->picture_at = 0;
+    own(a)->picture_time = 0;
     SoundQueueAdd(0x2A);
-    a->own.bytes[SOUND_TIME] = 0x9D;
-    a->own.bytes[QUIET] = 0;
+    own(a)->sound_time = 0x9D;
+    own(a)->quiet = 0;
     a->flags = 0x80;
 }
 
@@ -75,10 +59,10 @@ static int speed_off_frame(Actor *a)
     ActorAccelerateX(a);
     if ((uint16_t)a->speed_x > 0x0200)
         a->speed_x = (a->speed_x & ~0xFFFF) | 0x0200;
-    ramp = (uint16_t)(own_word(a, RAMP) + 0x0080);
+    ramp = (uint16_t)(own(a)->ramp + 0x0080);
     if (ramp > 0x3000)
         ramp = 0x3000;
-    own_word_set(a, RAMP, ramp);
+    own(a)->ramp = ramp;
     a->accel_y = (uint8_t)(ramp >> 8);
     ActorFly(a);
     ActorStepRight3(a);
@@ -107,10 +91,10 @@ int Kind6EStart(Actor *a)
         switch (a->spawn_byte) {
         case 0:
             a->flip = 0;
-            a->own.bytes[STEP] = 0;
+            own(a)->step = 0;
             g.layers[1].scroll_x = with_pixels(g.layers[1].scroll_x,
                                                (uint16_t)((pixels(g.layers[1].scroll_x) & 0x00FF) | 0x0100));
-            g.vram_upload_number = 1;
+            VideoUploadNumbered(1);
             a->resume = SPAWN;
             return 1;
         case 1:
@@ -120,16 +104,16 @@ int Kind6EStart(Actor *a)
             a->resume = RISE;
             return 1;
         case 3:
-            a->own.bytes[PICTURE_AT] = 0;
-            a->own.bytes[PICTURE_TIME] = 0;
-            a->own.bytes[PAIRS_AT] = 0;
+            own(a)->picture_at = 0;
+            own(a)->picture_time = 0;
+            own(a)->pairs_at = 0;
             SoundQueueAdd(0x2A);
-            a->own.bytes[SOUND_TIME] = 0x9D;
-            a->own.bytes[QUIET] = 0;
+            own(a)->sound_time = 0x9D;
+            own(a)->quiet = 0;
             a->flags = 0x80;
             a->facing = 0;
             ActorSpeedXSet(a, 0x45);
-            a->accel_x = k6e_pair(a->own.bytes[PAIRS_AT]++);
+            a->accel_x = k6e_pair(own(a)->pairs_at++);
             a->resume = DECELERATE;
             return 1;
         default: {
@@ -145,7 +129,7 @@ int Kind6EStart(Actor *a)
     case ACTOR_START_SECOND:
         return ActorRunAs(a, Kind70Start, ACTOR_START);
     case SPAWN: {
-        K6ESpawn s = k6e_spawn(a->own.bytes[STEP]);
+        K6ESpawn s = k6e_spawn(own(a)->step);
 
         if (pixels(g.layers[0].scroll_x) < s.scroll_x)
             return 1;
@@ -154,7 +138,7 @@ int Kind6EStart(Actor *a)
         a->spawn_byte = s.byte07;
         a->spawn_at = s.slot;
         (void)ActorSpawnShared(a, 0x6E);
-        a->own.bytes[STEP] += 4;
+        own(a)->step += 4;
         return 1;
     }
     case RISE:
@@ -162,17 +146,17 @@ int Kind6EStart(Actor *a)
         ActorStepRight3(a);
         if (a->speed_y < 0)
             return 1;
-        a->own.bytes[STEP] = 0x30;
+        own(a)->step = 0x30;
         a->resume = GLIDE;
         return 1;
     case GLIDE:
         ActorStepRight3(a);
-        if (--a->own.bytes[STEP])
+        if (--own(a)->step)
             return 1;
-        a->own.bytes[QUIET]++;
+        own(a)->quiet++;
         SoundQueueAdd(0x2B);
         a->speed_x = 0;
-        own_word_set(a, RAMP, 0);
+        own(a)->ramp = 0;
         a->accel_x = 0x10;
         a->resume = SPEED;
         return 1;
@@ -185,20 +169,20 @@ int Kind6EStart(Actor *a)
         if (wrap24((uint32_t)a->speed_x))
             return 1;
         a->facing ^= 0x01;
-        a->own.bytes[STEP] = k6e_pair(a->own.bytes[PAIRS_AT]++);
+        own(a)->step = k6e_pair(own(a)->pairs_at++);
         a->resume = ACCELERATE;
         return 1;
     case ACCELERATE:
         ActorAccelerateX(a);
         ActorMoveX(a);
         ActorStepRight3(a);
-        if (--a->own.bytes[STEP])
+        if (--own(a)->step)
             return 1;
-        if (!k6e_pair((uint8_t)(a->own.bytes[PAIRS_AT] + 1))) {
+        if (!k6e_pair((uint8_t)(own(a)->pairs_at + 1))) {
             SoundQueueAdd(0x23);
             return ActorEndPlaced(a);
         }
-        a->accel_x = k6e_pair(a->own.bytes[PAIRS_AT]++);
+        a->accel_x = k6e_pair(own(a)->pairs_at++);
         a->resume = DECELERATE;
         return 1;
     default:
@@ -210,20 +194,20 @@ int Kind6EStart(Actor *a)
  * @routine 83:F225 BackdropPictureStep
  * WHAT IT DOES: Plays the actor's picture on by a frame of time: when the
  * picture's frame has run its time, the next one (after the last, the
- * first) is asked for as a fixed VRAM upload.
+ * first) is written to the backdrop picture (an upload by number).
  */
 static void BackdropPictureStep(Actor *a)
 {
     uint8_t at;
 
-    if (--a->own.bytes[PICTURE_TIME] < 0x80)
+    if (--own(a)->picture_time < 0x80)
         return;
-    at = (uint8_t)(a->own.bytes[PICTURE_AT] + 2);
+    at = (uint8_t)(own(a)->picture_at + 2);
     if (k6e_frame((uint8_t)(at - 1)) & 0x80)
         at = 0;
-    a->own.bytes[PICTURE_TIME] = k6e_frame((uint8_t)(at + 1)) & 0x7F;
-    g.vram_upload_number = k6e_frame(at);
-    a->own.bytes[PICTURE_AT] = at;
+    own(a)->picture_time = k6e_frame((uint8_t)(at + 1)) & 0x7F;
+    VideoUploadNumbered(k6e_frame(at));
+    own(a)->picture_at = at;
 }
 
 /* whether `mine` is within 256 of `from` (either side) */
@@ -267,17 +251,17 @@ int Kind6EWait(Actor *a)
 {
     uint16_t x;
 
-    if (!a->own.bytes[QUIET] && !--a->own.bytes[SOUND_TIME]) {
-        a->own.bytes[SOUND_TIME] = 0x3F;
+    if (!own(a)->quiet && !--own(a)->sound_time) {
+        own(a)->sound_time = 0x3F;
         SoundQueueAdd(0x33);
     }
     BackdropPictureStep(a);
     BackdropActorShow(a);
     x = pixels(a->x);
-    own_word_set(a, KEPT_X, x);
+    own(a)->kept_x = x;
     a->x = with_pixels(a->x, (uint16_t)(x + k6e_touch_dx(a->spawn_byte)));
     if (ActorHitsTestBoxIfPlayerFree(a))
         (void)PlayerEnter8CFacing(a);
-    a->x = with_pixels(a->x, own_word(a, KEPT_X));
+    a->x = with_pixels(a->x, own(a)->kept_x);
     return ACTOR_GOES_ON;
 }

@@ -13,15 +13,7 @@
 #define BOUNCE_LIST (0x40 >> 1) /* RandomFromList's list of its bounces (the original's X = $40; the list is X / 2) */
 
 /* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t long_taken;         /* +$40: set once it has taken the long bounce */
-    uint8_t hits;               /* +$41: counted up each time Aladdin comes down on it */
-} KindA1Own;
-
-_Static_assert(sizeof(KindA1Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static inline KindA1Own *own(Actor *a) { return (KindA1Own *)a->own.bytes; }
+static inline KindA1Own *own(Actor *a) { return &a->own.ka1; }
 
 enum {
     BOUNCE = ACTOR_RESUME_OWN,  /* $A1: each frame of its bouncing */

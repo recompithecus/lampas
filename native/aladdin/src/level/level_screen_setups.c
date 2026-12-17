@@ -10,7 +10,6 @@
 #include <stdio.h>
 
 #include "data/level_tables.h"
-#include "data/video_tables.h"
 #include "level/level.h"
 #include "system/state.h"
 #include "system/task.h"
@@ -18,62 +17,20 @@
 #include "video/video.h"
 #include "video/video_tasks.h"
 
-#define NMI_SHADOW_SPLIT 1      /* $31 to the NMI's switches: the IRQ on (the NMI itself off until NmiEnable) */
-#define CYCLE_RECORD_BYTES 14   /* a palette cycle's record, from $15F1 */
-#define SEQUENCES_FROM 0x54     /* the value sequences' records follow the six cycles' at $1645 */
-#define SEQUENCE_RECORD_BYTES 16
+#define NMI_SHADOW_SPLIT 1      /* $31 to the NMI's switches: the IRQ on (the NMI itself off until FrameWorkOn) */
 #define BG2_FOLLOWS_Y 0x40      /* g.bg2_follows: the backdrop layer takes its y only */
-#define LINE_CHANNEL_BG2 4      /* the per-line effect on BG2's x (the original's HDMA channel 4) */
 #define SCENE_SLOT 3            /* the level's own task */
 #define EFFECT_SLOT 6           /* its screen effect's task */
 
-/* The original's PaletteCycleStart (81:EC8E) by its record offset from
-   $15F1: below $54 a palette cycle (14 bytes a record); from $54 the same
-   three bytes of a value sequence's record ($1645 + 16 n: running counted
-   up, the number, started cleared), which the levels' set-ups start this
-   way. */
-static void cycle(uint8_t offset, uint8_t number)
+/* a value sequence started in record `n`: running counted up, its number, started cleared (the levels' set-ups start
+   them with the palette cycles' start routine, which writes the same three fields) */
+static void sequence(uint8_t n, uint8_t number)
 {
-    Sequence *s;
+    Sequence *s = &g.sequences[n];
 
-    if (offset < SEQUENCES_FROM) {
-        PaletteCycleStart((uint8_t)(offset / CYCLE_RECORD_BYTES), number);
-        return;
-    }
-    s = &g.sequences[(offset - SEQUENCES_FROM) / SEQUENCE_RECORD_BYTES];
     s->started = 0;
     s->number = number;
     s->running++;
-}
-
-/* The per-line effect on BG2's x from the table at the line data's start
-   ($7E:F400, direct, two bytes a line value), that effect alone on. */
-static void bg2_scroll_lines(void)
-{
-    g.line_channel[LINE_CHANNEL_BG2].target = LINE_BG2_X;
-    g.line_channel[LINE_CHANNEL_BG2].direct = 1;
-    g.line_channel[LINE_CHANNEL_BG2].table_at = 0;
-    g.line_channel[LINE_CHANNEL_BG2].cart.at = 0;
-    g.line_table_at[LINE_CHANNEL_BG2 - 4] = 0;
-    g.line_effects_on = 1u << LINE_CHANNEL_BG2;
-}
-
-/* the same effect on channel `channel` (level 6 uses 2) */
-static void bg2_scroll_lines_on(unsigned channel)
-{
-    g.line_channel[channel].target = LINE_BG2_X;
-    g.line_channel[channel].direct = 1;
-    g.line_channel[channel].table_at = 0;
-    g.line_channel[channel].cart.at = 0;
-}
-
-/* a per-line effect whose direct table is in the cartridge, set up on
-   `channel` (the caller turns it on) */
-static void line_effect(unsigned channel, uint8_t target, DataRef table)
-{
-    g.line_channel[channel].target = target;
-    g.line_channel[channel].direct = 1;
-    g.line_channel[channel].cart = table;
 }
 
 /*
@@ -82,7 +39,7 @@ static void line_effect(unsigned channel, uint8_t target, DataRef table)
  * set-up mode $0A, the backdrop layer following in y only, value sequence
  * 0 started (twice), $18 into two screen map places' high bytes, value
  * sequences 1-3 started with numbers 3, 6, 9, and the per-line effect on
- * BG2's x from $7E:F400.
+ * BG2's x by the backdrop's bands alone shown (BackdropBandsShow).
  * HOW: The record's $7F:F481 and $7F:F495 are the high bytes of the screen
  * map's places $240 and $24A (rows 18, past the 16 TileAt reads), written
  * as the original writes them.
@@ -91,14 +48,14 @@ static void Level00ScreenSetup(void)
 {
     g.layer_setup_mode = 0x0A;
     g.bg2_follows = BG2_FOLLOWS_Y;
-    cycle(0x54, 0x00);
+    sequence(0, 0x00);
     g.screen_map.places[0x240] = (uint16_t)((g.screen_map.places[0x240] & 0x00FF) | 0x1800);
     g.screen_map.places[0x24A] = (uint16_t)((g.screen_map.places[0x24A] & 0x00FF) | 0x1800);
-    cycle(0x54, 0x00);
-    cycle(0x64, 0x03);
-    cycle(0x74, 0x06);
-    cycle(0x84, 0x09);
-    bg2_scroll_lines();
+    sequence(0, 0x00);
+    sequence(1, 0x03);
+    sequence(2, 0x06);
+    sequence(3, 0x09);
+    BackdropBandsShow();
 }
 
 
@@ -143,7 +100,7 @@ static void Level02ScreenSetup(void)
     place_high(0x220, 0x08);
     place_high(0x22B, 0x06);
     g.split_line = 0x0C;
-    bg2_scroll_lines();
+    BackdropBandsShow();
 }
 
 /*
@@ -160,11 +117,11 @@ static void Level03ScreenSetup(void)
     place_high(0x240, 0x02);
     place_high(0x244, 0x02);
     TaskCreate(SCENE_SLOT, 0, TASK_ENTRY_LEVEL03_SCENE);
-    cycle(0x54, 0x00);
-    cycle(0x64, 0x03);
-    cycle(0x74, 0x06);
-    cycle(0x84, 0x09);
-    bg2_scroll_lines();
+    sequence(0, 0x00);
+    sequence(1, 0x03);
+    sequence(2, 0x06);
+    sequence(3, 0x09);
+    BackdropBandsShow();
 }
 
 /*
@@ -175,7 +132,7 @@ static void Level03ScreenSetup(void)
 static void Level04ScreenSetup(void)
 {
     TaskCreate(SCENE_SLOT, 0, TASK_ENTRY_CAMERA_TRIGGER);
-    cycle(0x00, 0x02);
+    PaletteCycleStart(0, 0x02);
 }
 
 /*
@@ -190,9 +147,9 @@ static void Level05ScreenSetup(void)
     g.camera_window_step = 0x28;
     TaskCreate(SCENE_SLOT, 0, TASK_ENTRY_LEVEL05_END_SCENE);
     TaskCreate(EFFECT_SLOT, 20, TASK_ENTRY_WINDOW_EFFECT);
-    cycle(0x00, 0x0A);
-    cycle(0x0E, 0x0C);
-    cycle(0x1C, 0x25);
+    PaletteCycleStart(0, 0x0A);
+    PaletteCycleStart(1, 0x0C);
+    PaletteCycleStart(2, 0x25);
     layers(0x17, 0x10, 0x03, 0x53);
 }
 
@@ -201,33 +158,27 @@ static void Level05ScreenSetup(void)
  * WHAT IT DOES: Level 6's screen set-up: BandsSpeedUpTask (slot 3) and
  * ColourBandTask (slot 6); value sequences $0C, $0F, $12, $15 and palette
  * cycles 4-7; the view-edge rule 3, scroll kind 2, layer set-up mode $0C,
- * the backdrop following in y only; per-line effects on channels 1 (the main
- * screen's layers from the table at $80:B99E) and 2 (BG2's x from $7E:F400), the band
- * lines from $80:B991 copied to the band table. The per-line part waits
- * for a per-line effect that names a table in the cartridge (video/'s
- * LineChannel names g.line_data only): reported, not made.
+ * the backdrop following in y only; per-line effects (Level6LinesSetUp):
+ * the main screen's layers from the table at $80:B99E, and BG2's x by the
+ * drifting bands, whose heights are the table at $80:B991; both shown.
  */
 static void Level06ScreenSetup(void)
 {
     TaskCreate(SCENE_SLOT, 0, TASK_ENTRY_BANDS_SPEED_UP);
     TaskCreate(EFFECT_SLOT, 0, TASK_ENTRY_COLOUR_BAND);
-    cycle(0x54, 0x0C);
-    cycle(0x64, 0x0F);
-    cycle(0x74, 0x12);
-    cycle(0x84, 0x15);
-    cycle(0x00, 0x04);
-    cycle(0x0E, 0x05);
-    cycle(0x1C, 0x06);
-    cycle(0x2A, 0x07);
+    sequence(0, 0x0C);
+    sequence(1, 0x0F);
+    sequence(2, 0x12);
+    sequence(3, 0x15);
+    PaletteCycleStart(0, 0x04);
+    PaletteCycleStart(1, 0x05);
+    PaletteCycleStart(2, 0x06);
+    PaletteCycleStart(3, 0x07);
     g.view_edge_rule = 3;
     g.scroll_kind = 0x02;
     g.layer_setup_mode = 0x0C;
     g.bg2_follows = BG2_FOLLOWS_Y;
-    line_effect(1, LINE_TM, line_table_at(0x80, 0xB99E));
-    bg2_scroll_lines_on(2);
-    for (unsigned band = 0; band < level6_band_count(); band++)
-        g.line_data[3 * band] = level6_band_lines(band);
-    g.line_effects_on = 0x06;
+    Level6LinesSetUp();
 }
 
 /*
@@ -240,9 +191,9 @@ static void Level06ScreenSetup(void)
 static void Level07ScreenSetup(void)
 {
     TaskCreate(EFFECT_SLOT, 0, TASK_ENTRY_RED_OUT);
-    cycle(0x00, 0x11);
-    cycle(0x0E, 0x12);
-    cycle(0x1C, 0x13);
+    PaletteCycleStart(0, 0x11);
+    PaletteCycleStart(1, 0x12);
+    PaletteCycleStart(2, 0x13);
     g.view_edge_rule = 1;
     g.scroll_kind = 0x06;
     g.main_layers = 0x17;
@@ -259,12 +210,12 @@ static void Level07ScreenSetup(void)
  */
 static void Level08ScreenSetup(void)
 {
-    cycle(0x54, 0x2D);
-    cycle(0x00, 0x08);
-    cycle(0x0E, 0x09);
-    cycle(0x1C, 0x0E);
-    cycle(0x2A, 0x0F);
-    cycle(0x38, 0x10);
+    sequence(0, 0x2D);
+    PaletteCycleStart(0, 0x08);
+    PaletteCycleStart(1, 0x09);
+    PaletteCycleStart(2, 0x0E);
+    PaletteCycleStart(3, 0x0F);
+    PaletteCycleStart(4, 0x10);
     layers(0x17, 0x10, 0x03, 0x53);
 }
 
@@ -275,10 +226,10 @@ static void Level08ScreenSetup(void)
  */
 static void Level09ScreenSetup(void)
 {
-    cycle(0x00, 0x19);
-    cycle(0x0E, 0x1A);
-    cycle(0x1C, 0x26);
-    cycle(0x2A, 0x27);
+    PaletteCycleStart(0, 0x19);
+    PaletteCycleStart(1, 0x1A);
+    PaletteCycleStart(2, 0x26);
+    PaletteCycleStart(3, 0x27);
     layers(0x17, 0x10, 0x03, 0x53);
 }
 
@@ -293,9 +244,9 @@ static void Level0AScreenSetup(void)
 {
     g.camera_window_step = 0x50;
     TaskCreate(SCENE_SLOT, 0, TASK_ENTRY_CLIMB_TOP);
-    cycle(0x00, 0x1D);
-    cycle(0x0E, 0x1E);
-    cycle(0x1C, 0x23);
+    PaletteCycleStart(0, 0x1D);
+    PaletteCycleStart(1, 0x1E);
+    PaletteCycleStart(2, 0x23);
     if (g.level_restart)
         place_high(0x21, 0xFE);
 }
@@ -303,14 +254,14 @@ static void Level0AScreenSetup(void)
 /* the eight cycles and sequences levels $0B and $0C share */
 static void cycles_0b(void)
 {
-    cycle(0x00, 0x00);
-    cycle(0x0E, 0x01);
-    cycle(0x1C, 0x03);
-    cycle(0x2A, 0x0B);
-    cycle(0x54, 0x18);
-    cycle(0x64, 0x1B);
-    cycle(0x74, 0x1E);
-    cycle(0x84, 0x21);
+    PaletteCycleStart(0, 0x00);
+    PaletteCycleStart(1, 0x01);
+    PaletteCycleStart(2, 0x03);
+    PaletteCycleStart(3, 0x0B);
+    sequence(0, 0x18);
+    sequence(1, 0x1B);
+    sequence(2, 0x1E);
+    sequence(3, 0x21);
 }
 
 /*
@@ -344,8 +295,8 @@ static void Level0CScreenSetup(void)
 static void Level0DScreenSetup(void)
 {
     TaskCreate(SCENE_SLOT, 0, TASK_ENTRY_LEVEL0D_SCENE);
-    cycle(0x0E, 0x01);
-    cycle(0x1C, 0x03);
+    PaletteCycleStart(1, 0x01);
+    PaletteCycleStart(2, 0x03);
     g.layer_setup_mode = 0x14;
 }
 
@@ -358,9 +309,9 @@ static void Level0DScreenSetup(void)
 static void Level0EScreenSetup(void)
 {
     TaskCreate(EFFECT_SLOT, 0, TASK_ENTRY_GREY_PAST);
-    cycle(0x00, 0x0D);
-    cycle(0x0E, 0x1B);
-    cycle(0x54, 0x15);
+    PaletteCycleStart(0, 0x0D);
+    PaletteCycleStart(1, 0x1B);
+    sequence(0, 0x15);
     g.main_layers = 0x17;
     g.sub_layers = 0x17;
     g.layer_setup_mode = 0x08;
@@ -375,8 +326,8 @@ static void Level0EScreenSetup(void)
  */
 static void Level0FScreenSetup(void)
 {
-    cycle(0x00, 0x1C);
-    cycle(0x54, 0x15);
+    PaletteCycleStart(0, 0x1C);
+    sequence(0, 0x15);
     g.main_layers = 0x17;
     g.sub_layers = 0x17;
     g.layer_setup_mode = 0x08;
@@ -396,13 +347,13 @@ static void Level10ScreenSetup(void)
     if (g.level_restart)
         g.backdrop_stage = (uint16_t)((g.backdrop_stage & 0xFF00) | 0x04);
     TaskCreate(SCENE_SLOT, 0, TASK_ENTRY_LEVEL10_SCENE);
-    cycle(0x00, 0x0D);
-    cycle(0x0E, 0x2A);
-    cycle(0x1C, 0x2B);
-    cycle(0x54, 0x15);
-    cycle(0x64, 0x24);
-    cycle(0x74, 0x27);
-    cycle(0x84, 0x2A);
+    PaletteCycleStart(0, 0x0D);
+    PaletteCycleStart(1, 0x2A);
+    PaletteCycleStart(2, 0x2B);
+    sequence(0, 0x15);
+    sequence(1, 0x24);
+    sequence(2, 0x27);
+    sequence(3, 0x2A);
     Bits035DExpand();
 }
 
@@ -413,8 +364,8 @@ static void Level10ScreenSetup(void)
  * words $4000 ($7E:DF80); per-line effects from tables in the cartridge
  * (the mode $80:B9C3, BG3's y $80:B9CA, the main layers $80:B9D4); layers 2, 3 and
  * sprites on the main screen; value sequences $24, $27, $2A. The three
- * per-line effects (channels 1-3) are only set up here: kind $81's scene
- * turns them on.
+ * per-line effects (places 1-3, Level11LinesSetUp) are only set up here:
+ * kind $81's scene shows them.
  */
 static void Level11ScreenSetup(void)
 {
@@ -422,15 +373,13 @@ static void Level11ScreenSetup(void)
     UnpackSet(0x21);
     g.scroll_limit_x = (uint16_t)((g.scroll_limit_x & 0x00FF) | 0x0100);
     for (unsigned i = 0x3C0; i < 0x400; i++)
-        g.text_map[i] = 0x4000;
+        g.text_map[i] = (TextCell){ .hflip = 1 };    /* the floor line: height 0, on (video/line_history.c) */
     LineHistoryClear();
-    line_effect(1, LINE_MODE, line_table_at(0x80, 0xB9C3));
-    line_effect(2, LINE_BG3_Y, line_table_at(0x80, 0xB9CA));
-    line_effect(3, LINE_TM, line_table_at(0x80, 0xB9D4));
+    Level11LinesSetUp();
     g.main_layers = 0x16;
-    cycle(0x64, 0x24);
-    cycle(0x74, 0x27);
-    cycle(0x84, 0x2A);
+    sequence(1, 0x24);
+    sequence(2, 0x27);
+    sequence(3, 0x2A);
 }
 
 /*
@@ -449,10 +398,10 @@ static void AutoScrollScreenSetup(uint8_t scroll_kind)
     g.layer_setup_mode = 0x00;
     layers(0x17, 0x10, 0x03, 0x53);
     TaskCreate(EFFECT_SLOT, 18, TASK_ENTRY_WINDOW_EFFECT);
-    cycle(0x00, 0x15);
-    cycle(0x0E, 0x16);
-    cycle(0x1C, 0x17);
-    cycle(0x2A, 0x18);
+    PaletteCycleStart(0, 0x15);
+    PaletteCycleStart(1, 0x16);
+    PaletteCycleStart(2, 0x17);
+    PaletteCycleStart(3, 0x18);
 }
 
 /*
@@ -486,7 +435,7 @@ void LevelScreenSetup(void)
 {
     video_level_view_set(1);
     g.view_edge_rule = 0;
-    g.nmi_on = 0;
+    g.frame_work_on = 0;
     g.split_on = NMI_SHADOW_SPLIT;
     g.split_line = 0;
     switch ((uint8_t)g.level) {

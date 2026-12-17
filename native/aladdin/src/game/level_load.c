@@ -112,10 +112,10 @@ enum { LOAD_START, LOAD_BUILD, LOAD_SONG };
  * layers, spots, tile behaviours and backdrop are made, then the screen
  * back on, its song (not in a demo), Aladdin's start, his escort and
  * companion.
- * HOW: TextLayerClearFront, a frame's wait, NmiDisable, ScreenBlank,
+ * HOW: TextLayerClearFront, a frame's wait, FrameWorkOff, ScreenBlank,
  * LevelRamSetup, DisplayDefaults, HudRedrawAll (levels below $14),
  * LevelMapBuild, LevelScreenSetup, LayersFill, LevelSpotsSet,
- * TileBehaviourLoad, LevelBackdropStart, NmiEnable; with no demo, a frame's
+ * TileBehaviourLoad, LevelBackdropStart, FrameWorkOn; with no demo, a frame's
  * wait and LevelSongPlay; Aladdin's record to start, his kind and $07 by
  * level; EscortStart, LevelCompanionStart. (The original also clears $03E9,
  * which nothing reads, and starts the copier check: see above.)
@@ -138,7 +138,7 @@ TaskRun LevelLoad(Task *t)
         *at = LOAD_BUILD;
         return task_wait(t, 1);
     case LOAD_BUILD:
-        NmiDisable();
+        FrameWorkOff();
         ScreenBlank();
         video_view_level();     /* the view from the window, once for the level, before any of its limits */
         LevelRamSetup();
@@ -151,7 +151,7 @@ TaskRun LevelLoad(Task *t)
         LevelSpotsSet();
         TileBehaviourLoad();
         LevelBackdropStart();
-        NmiEnable();
+        FrameWorkOn();
         if (!g.play_mode) {
             *at = LOAD_SONG;
             return task_wait(t, 1);
@@ -186,7 +186,7 @@ TaskRun TextCardScreen(Task *t)
 
     switch (*at) {
     case CARD_START:
-        NmiDisable();
+        FrameWorkOff();
         ScreenBlank();
         ScrollStateClear();
         TextLayerClear();
@@ -198,7 +198,7 @@ TaskRun TextCardScreen(Task *t)
         g.main_layers = 0x04;
         g.sub_layers = 0x04;
         TextLayoutShow(TEXT_CARD_LAYOUT);
-        NmiEnable();
+        FrameWorkOn();
         TaskCreate(FADE_SLOT, 4, TASK_ENTRY_COLOUR_FADE_IN);
         *at = CARD_FADE_IN;
         return task_wait(t, 1);

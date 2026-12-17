@@ -42,8 +42,11 @@ enum { P_START, P_SONG, P_FADE_IN, P_INPUT, P_MESSAGE, P_FADE_OUT, P_LEAVE };
  */
 static void PasswordPictureDraw(unsigned slot, unsigned picture)
 {
-    TileBlockQueue(password_slot_vram(slot),
-                   (uint16_t)((slot << 10) | PICTURE_TILE_BITS | password_row_bits(picture)));
+    VideoMap map;
+    unsigned x, y;
+
+    if (password_slot_cell(slot, &map, &x, &y))
+        TileBlockQueue(map, x, y, (uint16_t)((slot << 10) | PICTURE_TILE_BITS | password_row_bits(picture)));
     PaletteFromRom((uint8_t)picture, (uint8_t)slot);
 }
 
@@ -87,7 +90,7 @@ TaskRun PasswordScreen(Task *t)
 
     switch (*at) {
     case P_START:
-        NmiDisable();
+        FrameWorkOff();
         ScreenBlank();
         ScrollStateClear();
         OamBufferClear();
@@ -108,7 +111,7 @@ TaskRun PasswordScreen(Task *t)
         }
         t->own.password.slot = 3;
         t->own.password.matched = 0;
-        NmiEnable();
+        FrameWorkOn();
         *at = P_SONG;
         return task_wait(t, 1);
     case P_SONG:

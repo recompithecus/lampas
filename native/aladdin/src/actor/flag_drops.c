@@ -12,7 +12,7 @@
 /* ActorFlagOnce's mark (83:CF61): the actor's flag set, it drops no more */
 static void flag_mark(const Actor *a)
 {
-    g.level_flags |= a->own.bytes[OWN_41];
+    g.level_flags |= a->own.flag.mask;
 }
 
 /*
@@ -62,12 +62,12 @@ static void drop_always(Actor *a)
  * @routine 83:CF67 FlagDropThree
  * WHAT IT DOES: ActorFlagOnce's case 3: drops three children (kind $30,
  * sort 7) at the actor's spawn point $92, numbered 2, 1 and 0 in their
- * $21, and marks the actor's flag; when the records run out it stops
+ * $21 (drop_number), and marks the actor's flag; when the records run out it stops
  * without the mark. Its own $40 counts them.
  */
 static void drop_three(Actor *a)
 {
-    a->own.bytes[OWN_40] = 2;
+    a->own.flag.drops = 2;
     a->spawn_byte = 0x07;
     a->spawn_at = 0x92;
     do {
@@ -75,8 +75,8 @@ static void drop_three(Actor *a)
 
         if (!c)
             return;
-        c->spawn_at = a->own.bytes[OWN_40];
-    } while ((int8_t)--a->own.bytes[OWN_40] >= 0);
+        c->drop_number = a->own.flag.drops;
+    } while ((int8_t)--a->own.flag.drops >= 0);
     flag_mark(a);
 }
 

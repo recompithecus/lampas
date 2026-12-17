@@ -12,15 +12,7 @@
 #include "system/task.h"
 #include "video/video.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left (the still pose: its frames, from its placement) */
-    uint8_t step;               /* +$41: the crosser: the palette fade's step; the waiter: rounds left */
-    uint8_t open;               /* +$42: nonzero, it can be touched */
-} K27Own;
-
-static inline K27Own *k27(Actor *a) { return (K27Own *)a->own.bytes; }
+static inline Kind27Own *k27(Actor *a) { return &a->own.k27; }
 
 static int Kind27Waiter(Actor *a);
 
@@ -111,7 +103,7 @@ static int round_start(Actor *a)
  */
 int Kind27Start(Actor *a)
 {
-    K27Own *k = k27(a);
+    Kind27Own *k = k27(a);
 
     switch (a->resume) {
     case ACTOR_START:
@@ -202,7 +194,7 @@ int Kind27Start(Actor *a)
  */
 static int Kind27Waiter(Actor *a)
 {
-    K27Own *k = k27(a);
+    Kind27Own *k = k27(a);
 
     switch (a->resume) {
     case WAIT_TOUCH:

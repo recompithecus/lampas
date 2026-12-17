@@ -1,7 +1,6 @@
 /*
  * dev_mapdump.c: a developer's tool, off unless asked for by the environment: a level's whole map as pictures.
- * Nothing of the original's, and the game plays the same with it off (the one hook, video.c's write_words, does
- * nothing while DevVramShadow is null).
+ * Nothing of the original's, and the game plays the same with it off (it has no hook in the game's own code).
  *
  *   ALADDIN_DEV_MAPDUMP=DIR          at update 1, load the level ALADDIN_DEV_MAPDUMP_LEVEL (hex or decimal, default 0)
  *                                    as LevelLoad does, write the files below into DIR, and end the run
@@ -43,7 +42,6 @@
 #include "video/video.h"
 #include "video/video_internal.h"
 
-#define PIC_VRAM_WORDS 0x8000
 #define SCREEN 256
 #define RGB(r, g, b) ((uint32_t)(r) << 16 | (uint32_t)(g) << 8 | (uint32_t)(b))
 #define TRANSPARENT_MAGENTA RGB(255, 0, 255)
@@ -186,20 +184,16 @@ static void fill_write(const char *dir, unsigned level)
     fclose(f);
 }
 
-/* BG2's video map as the load left it: base and the pages' layout as video.c's map_part */
+/* BG2's video map as the load left it (the backdrop's, or the tall backdrop's) */
 static Pic render_backmap(void)
 {
-    int tall = g.bg_map[1] == VIDEO_MAP_BACK_TALL;
-    unsigned base = tall ? 0x3800u : 0x4000u, rows = tall ? 64 : 32;
-    Pic p = PicNew(64 * 8, (int)rows * 8);
+    uint32_t cols, rows;
+    const uint16_t *words = video_map_words(g.bg_map[1] == VIDEO_MAP_BACK_TALL ? VIDEO_MAP_BACK_TALL : VIDEO_MAP_BACK, &cols, &rows);
+    Pic p = PicNew((int)cols * 8, (int)rows * 8);
 
-    for (unsigned y = 0; y < rows; y++)
-        for (unsigned x = 0; x < 64; x++) {
-            unsigned page = (x >> 5 & 1) | (tall ? (y >> 5) << 1 : 0u);
-            uint16_t w = PicVram()[(base + page * 0x400u + (y & 31) * 32 + (x & 31)) & (PIC_VRAM_WORDS - 1)];
-
-            PicDrawTile(&p, (int)x * 8, (int)y * 8, w, ZERO_MAGENTA);
-        }
+    for (unsigned y = 0; words && y < rows; y++)
+        for (unsigned x = 0; x < cols; x++)
+            PicDrawTile(&p, (int)x * 8, (int)y * 8, words[y * cols + x], ZERO_MAGENTA);
     return p;
 }
 
@@ -326,7 +320,7 @@ static void info_write(const char *dir, unsigned level, unsigned cols, unsigned 
     fprintf(f, "  backdrop scroll at start (after one ParallaxUpdate): x %u y %u; BG2 position x %u y %u; backdrop pixel under field pixel (x, y)\n",
             back_x0, back_y0, PicLayerPixels(g.bg_x[1]), PicLayerPixels(g.bg_y[1]));
     fprintf(f, "  is the backdrop's at (x %+d, y %+d); BG2 scroll lines (per-band x scrolls) %s; %s\n", back_ox, back_oy,
-            (g.line_effects_on & 0x10) || (g.line_effects_on & 0x04) ? "ON: the picture of the backdrop is banded, LL-both shows its start scroll only" : "off",
+            g.line_effects_on & (LINES_ON_BACKDROP | LINES_ON_LEVEL_2) ? "ON: the picture of the backdrop is banded, LL-both shows its start scroll only" : "off",
             g.layers[1].edges ? "backdrop streamed from layout 1" : "backdrop NOT streamed (see LL-backmap)");
     fprintf(f, "exit spots (%u):", g.level_spot_count);
     for (unsigned i = 0; i < g.level_spot_count; i++)
@@ -467,7 +461,6 @@ static void dump_level(const char *dir, unsigned level)
     }
     fill_write(dir, level);
     info_write(dir, level, cols, rows, has_back, bcols, brows, ox, oy, bx0, by0);
-    PicShadowOff();
     picture_check(dir, level, &start, (int)(g.actors[0].x >> 8 & 0xFFFF) - (int)fx, (int)(g.actors[0].y >> 8 & 0xFFFF) - (int)fy);
     PicFree(&field);
     PicFree(&back);
@@ -510,7 +503,7 @@ void DevMapDumpLevel(uint64_t u)
     g.brightness = 15;
     g.main_layers &= 0x03;              /* the two scroll layers only: no text layer, no sprites */
     g.palette_upload = 1;
-    NmiEnable();
+    FrameWorkOn();
 }
 
 /* 1 while the loaded level is held on the screen: the update then does only the picture's work */

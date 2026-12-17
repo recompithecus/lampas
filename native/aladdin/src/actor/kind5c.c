@@ -13,30 +13,9 @@
 #include "data/kinds_d_tables.h"
 #include "video/video.h"
 
-/* its own bytes */
-#define BOB OWN_13              /* ActorBobAboutLine's state */
-#define PATH OWN_16             /* its path's place, k5c_path's word (+$16-$17) */
-#define FIRST_DONE OWN_18       /* nonzero once its first child is made */
-#define LINE OWN_40             /* the y it bobs about (word) */
-#define TARGET OWN_42           /* the point it flies to, x pixels (word) */
-#define TOP_SPEED OWN_44        /* its speed's limit by distance (word, 8.8) */
-#define SPEED OWN_46            /* its speed across (word, 8.8) */
-#define STEP OWN_48             /* its speed's change a frame */
-#define HEADING OWN_49          /* the way it moves: 0 right, 1 left */
-#define AT OWN_4A               /* its point's offset in the path */
-#define GONE OWN_4E             /* counted up as it ends */
-#define CHILD_LANDED OWN_40     /* a child's: nonzero once Aladdin has landed on it */
-
-static uint16_t own16(const Actor *a, unsigned at)
-{
-    return (uint16_t)(a->own.bytes[at] | a->own.bytes[at + 1] << 8);
-}
-
-static void own16_set(Actor *a, unsigned at, uint16_t v)
-{
-    a->own.bytes[at] = (uint8_t)v;
-    a->own.bytes[at + 1] = (uint8_t)(v >> 8);
-}
+/* its own bytes: own.k5c (kind_own.h); a child's (its cloud's) own.k5d.landed:
+   nonzero once Aladdin has landed on it */
+static inline Kind5COwn *own(Actor *a) { return &a->own.k5c; }
 
 enum {
     WAIT_PLAYER = ACTOR_RESUME_OWN, /* until Aladdin is right of x $08A0 */
@@ -75,7 +54,7 @@ static void unhittable(Actor *a)
  */
 static void speed_pick(Actor *a)
 {
-    uint16_t d = (uint16_t)(pixels(a->x) - own16(a, TARGET));
+    uint16_t d = (uint16_t)(pixels(a->x) - own(a)->target);
     uint8_t at;
 
     if (d & 0x8000)
@@ -83,20 +62,20 @@ static void speed_pick(Actor *a)
     if (d >= 0x80)
         d = 0x70;
     at = (uint8_t)((d >> 2) & 0x1C);
-    own16_set(a, TOP_SPEED, k5c_speed_limit(at));
-    a->own.bytes[STEP] = k5c_speed_step(at);
+    own(a)->top_speed = k5c_speed_limit(at);
+    own(a)->step = k5c_speed_step(at);
 }
 
 /* Its speed less `taken`; below 0: 0, and it heads the way it faces. */
 static void slow(Actor *a, uint8_t taken)
 {
-    uint16_t speed = own16(a, SPEED);
+    uint16_t speed = own(a)->speed;
 
     if (speed < taken) {
-        own16_set(a, SPEED, 0);
-        a->own.bytes[HEADING] = a->facing;
+        own(a)->speed = 0;
+        own(a)->heading = a->facing;
     } else {
-        own16_set(a, SPEED, (uint16_t)(speed - taken));
+        own(a)->speed = (uint16_t)(speed - taken);
     }
 }
 
@@ -109,21 +88,21 @@ static void slow(Actor *a, uint8_t taken)
  */
 static void move(Actor *a)
 {
-    uint16_t limit = own16(a, TOP_SPEED);
+    uint16_t limit = own(a)->top_speed;
 
-    if (a->facing != a->own.bytes[HEADING]) {
+    if (a->facing != own(a)->heading) {
         slow(a, 0x08);
-    } else if (limit < own16(a, SPEED)) {
-        slow(a, a->own.bytes[STEP]);
+    } else if (limit < own(a)->speed) {
+        slow(a, own(a)->step);
     } else {
-        uint16_t speed = (uint16_t)(own16(a, SPEED) + a->own.bytes[STEP]);
+        uint16_t speed = (uint16_t)(own(a)->speed + own(a)->step);
 
-        own16_set(a, SPEED, limit < speed ? limit : speed);
+        own(a)->speed = limit < speed ? limit : speed;
     }
-    if (!a->own.bytes[HEADING])
-        a->x = wrap24(a->x + own16(a, SPEED));
+    if (!own(a)->heading)
+        a->x = wrap24(a->x + own(a)->speed);
     else
-        a->x = wrap24(a->x - own16(a, SPEED));
+        a->x = wrap24(a->x - own(a)->speed);
 }
 
 /*
@@ -133,7 +112,7 @@ static void move(Actor *a)
  */
 static void face(Actor *a)
 {
-    a->facing = own16(a, TARGET) < pixels(a->x) ? 1 : 0;
+    a->facing = own(a)->target < pixels(a->x) ? 1 : 0;
 }
 
 /*
@@ -151,7 +130,7 @@ uint8_t Kind5CPathByLives(void)
 /* On to the point at AT: its x the target. */
 static int to_point(Actor *a)
 {
-    own16_set(a, TARGET, k5c_path_x(own16(a, PATH), a->own.bytes[AT]));
+    own(a)->target = k5c_path_x(own(a)->path, own(a)->at);
     a->resume = TO_POINT;
     return 1;
 }
@@ -173,24 +152,24 @@ static int pose(Actor *a)
  */
 static void bob_about_line(Actor *a)
 {
-    switch (a->own.bytes[BOB]) {
+    switch (own(a)->bob) {
     case 1:
         ActorMotionPreset(a, 0x47);
-        a->own.bytes[BOB]++;
+        own(a)->bob++;
         /* fall through */
     case 2:
         ActorFlyAgainst(a);
-        if (pixels(a->y) < own16(a, LINE))
-            a->own.bytes[BOB]++;
+        if (pixels(a->y) < own(a)->line)
+            own(a)->bob++;
         return;
     case 3:
         ActorMotionPreset(a, 0x48);
-        a->own.bytes[BOB]++;
+        own(a)->bob++;
         /* fall through */
     case 4:
         ActorFly(a);
-        if (pixels(a->y) >= own16(a, LINE))
-            a->own.bytes[BOB] = 1;
+        if (pixels(a->y) >= own(a)->line)
+            own(a)->bob = 1;
         return;
     default:                            /* 0: still (past 4 the original jumps where the table's next words point; never set) */
         return;
@@ -226,13 +205,13 @@ int Kind5CStart(Actor *a)
         a->y = with_pixels(a->y, 0xFFFF);
         a->view_box = 0x18;
         a->anim_flags = 0x02;
-        own16_set(a, SPEED, 0);
-        a->own.bytes[STEP] = 0;
-        a->own.bytes[HEADING] = 0;
-        a->own.bytes[GONE] = 0;
-        a->own.bytes[FIRST_DONE] = 0;
-        own16_set(a, PATH, k5c_path(Kind5CPathByLives()));
-        a->own.bytes[AT] = 0;
+        own(a)->speed = 0;
+        own(a)->step = 0;
+        own(a)->heading = 0;
+        own(a)->gone = 0;
+        own(a)->first_done = 0;
+        own(a)->path = k5c_path(Kind5CPathByLives());
+        own(a)->at = 0;
         a->spawn_at = 0x50;
         a->flags = 0x90;
         a->redraw = 0xFF;
@@ -246,8 +225,8 @@ int Kind5CStart(Actor *a)
             return 1;
         AnimStart(a, 1);
         a->flip = 1;
-        own16_set(a, LINE, pixels(a->y));
-        a->own.bytes[BOB]++;
+        own(a)->line = pixels(a->y);
+        own(a)->bob++;
         a->resume = FIRST_POINT;
         return 0x3F;
     case FIRST_POINT:
@@ -256,16 +235,16 @@ int Kind5CStart(Actor *a)
         face(a);
         speed_pick(a);
         move(a);
-        if (pixels(a->x) < k5c_path_x(own16(a, PATH), a->own.bytes[AT]))
+        if (pixels(a->x) < k5c_path_x(own(a)->path, own(a)->at))
             return 1;
-        if (!a->own.bytes[FIRST_DONE]) {
-            a->own.bytes[FIRST_DONE]++;
+        if (!own(a)->first_done) {
+            own(a)->first_done++;
             return pose(a);
         }
         a->resume = WAIT_LANDED;
         return 1;
     case WAIT_LANDED:
-        if (!a->next->own.bytes[CHILD_LANDED])
+        if (!a->next->own.k5d.landed)
             return 1;
         return pose(a);
     case POSE:
@@ -275,24 +254,24 @@ int Kind5CStart(Actor *a)
     case MAKE_CHILD: {
         Actor *child;
 
-        a->spawn_byte = (uint8_t)(a->own.bytes[AT] >> 2);
-        child = ActorCreateChild(a, k5c_path_kind(own16(a, PATH), a->own.bytes[AT]));
+        a->spawn_byte = (uint8_t)(own(a)->at >> 2);
+        child = ActorCreateChild(a, k5c_path_kind(own(a)->path, own(a)->at));
         if (!child)
             return 1;
         a->next = child;
         child->next = a;
-        child->own.bytes[CHILD_LANDED] = 0;
+        child->own.k5d.landed = 0;
         a->resume = NEXT_POINT;
         return 0x0F;
     }
     case NEXT_POINT:
-        a->own.bytes[AT] = (uint8_t)(a->own.bytes[AT] + 4);
-        if (!k5c_path_end(own16(a, PATH), a->own.bytes[AT]))
+        own(a)->at = (uint8_t)(own(a)->at + 4);
+        if (!k5c_path_end(own(a)->path, own(a)->at))
             return to_point(a);
         a->resume = OFF_WAIT;
         return 0xB0;
     case OFF_WAIT:
-        a->own.bytes[BOB] = 0;
+        own(a)->bob = 0;
         AnimStart(a, 0);
         ActorMotionPreset(a, 0x46);
         a->resume = FLY_OFF;
@@ -305,11 +284,11 @@ int Kind5CStart(Actor *a)
         a->resume = END_WAIT;
         return 0xFF;
     case END_WAIT:
-        a->own.bytes[GONE]++;
+        own(a)->gone++;
         return ActorEndPlaced(a);
     case GONE_AT:
         unhittable(a);
-        a->own.bytes[GONE]++;
+        own(a)->gone++;
         a->resume = GONE_END;
         return 0x1F;
     case GONE_END:

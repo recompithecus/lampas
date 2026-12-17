@@ -8,8 +8,7 @@
 #include "actor/actor_own.h"
 #include "player/player_own.h"
 
-#define MARK_ANIM_WANTED(a) ((a)->own.bytes[OWN_40])    /* +$40: the animation it is to show */
-#define MARK_ANIM(a) ((a)->own.bytes[OWN_41])           /* +$41: the animation it shows */
+/* its own bytes are a->own.ground_mark (GroundMarkOwn, kind_own.h): the animation it is to show and the one it shows */
 
 enum { MARK_FRAME = ACTOR_RESUME_OWN };
 
@@ -28,8 +27,8 @@ int Kind60Start(Actor *a)
     if (a->resume == ACTOR_START) {
         a->flags |= 0x90;
         a->look = 0x0600;
-        MARK_ANIM_WANTED(a) = 0x0A;
-        MARK_ANIM(a) = 0x0A;
+        a->own.ground_mark.anim_wanted = 0x0A;
+        a->own.ground_mark.anim = 0x0A;
         AnimStart(a, 0x0A);
         a->anim_flags = (uint8_t)((a->anim_flags | 0x01) & 0xF7);
         a->resume = MARK_FRAME;
@@ -43,9 +42,9 @@ int Kind60Start(Actor *a)
     }
     a->anim_flags |= 0x08;
     anim = g.player_ground_pushed == 1 ? 0x0A : 0x09;      /* sliding, pushed */
-    MARK_ANIM_WANTED(a) = anim;
-    if (anim != MARK_ANIM(a)) {
-        MARK_ANIM(a) = anim;
+    a->own.ground_mark.anim_wanted = anim;
+    if (anim != a->own.ground_mark.anim) {
+        a->own.ground_mark.anim = anim;
         AnimStart(a, anim);
     }
     return 1;

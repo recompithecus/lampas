@@ -67,20 +67,6 @@ uint32_t slot_look(unsigned slot)
     return 0x8000u | SLOT_PALETTE_BITS | (uint32_t)slot << 16;
 }
 
-uint32_t look_vram(uint32_t look, unsigned tile)
-{
-    unsigned slot = look_slot(look);
-
-    if (slot)
-        return VRAM_SLOT_TILES + 16u * (SLOT_TILES * (slot - 5) + tile);
-    return (uint16_t)((((look & 0x01FF) + tile) << 4) + 0x6000);
-}
-
-uint32_t vram_add(uint32_t address, uint16_t step)
-{
-    return address >= VRAM_SLOT_TILES ? address + step : (uint16_t)(address + step);
-}
-
 unsigned look_palette_number(uint32_t look)
 {
     unsigned bits = look >> 9 & 7;

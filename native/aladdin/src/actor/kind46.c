@@ -10,11 +10,8 @@
 #include "map/map.h"
 #include "player/player.h"
 
-#define FRAMES OWN_40           /* +$40: frames, or shake steps, left */
-#define FLY_LEFT OWN_41         /* +$41: frames left of the fly-off */
-#define KIND62 OWN_42           /* +$42: 0 kind $46, 1 kind $62 */
-#define DROPPED OWN_43          /* +$43: nonzero, straight to the shake, the player not moved */
-#define HELD OWN_44             /* +$44: nonzero, it holds the player */
+/* its own bytes: own.k46 */
+static inline Kind46Own *own(Actor *a) { return &a->own.k46; }
 
 #define ZONE 0x6C               /* ActorZoneHasTestPoint's zone */
 #define LAND_Y 0xA8             /* kind $62 falls on from this y pixels low byte */
@@ -65,21 +62,21 @@ static bool fall_tile_test(Actor *a, bool *ended)
 /* the start of the shake step `frames` left: its x moved by the step's word; held, the player's x too */
 static void shake_body(Actor *a)
 {
-    uint16_t x = (uint16_t)(pixels(a->x) + (uint16_t)grabber_shake(a->own.bytes[FRAMES]));
+    uint16_t x = (uint16_t)(pixels(a->x) + (uint16_t)grabber_shake(own(a)->frames));
 
     a->x = with_pixels(a->x, x);
-    if (a->own.bytes[DROPPED])
+    if (own(a)->dropped)
         return;
     if (!(uint8_t)g.player_no_actor_landing)
-        a->own.bytes[HELD] = 0;
-    else if (a->own.bytes[HELD])
+        own(a)->held = 0;
+    else if (own(a)->held)
         g.actors[0].x = with_pixels(g.actors[0].x, x);
 }
 
 /* the shake's start, and its end: he is let fall, it breaks in two and falls */
 static int shake_start(Actor *a)
 {
-    a->own.bytes[FRAMES] = 8;
+    own(a)->frames = 8;
     shake_body(a);
     a->resume = SHAKE_STEP;
     return 2;
@@ -87,10 +84,10 @@ static int shake_start(Actor *a)
 
 static int fall_start(Actor *a)
 {
-    if ((uint8_t)g.player_no_actor_landing && a->own.bytes[HELD])
+    if ((uint8_t)g.player_no_actor_landing && own(a)->held)
         g.actors[0].resume = PLAYER_AT_FALL;
     a->flip = a->facing;
-    if (!a->own.bytes[KIND62])
+    if (!own(a)->kind62)
         a->flags &= 0x7F;
     AnimStart(a, 2);
     ActorMotionReset(a, 0x38);
@@ -121,7 +118,7 @@ static int landed(Actor *a)
     }
     y = (uint16_t)(((pixels(a->y) + 0x0A) & 0xFFF0) - 9);
     a->y = with_pixels(a->y, y);
-    if (a->own.bytes[KIND62]) {
+    if (own(a)->kind62) {
         a->resume = FALL_ON;
         return 1;
     }
@@ -154,16 +151,16 @@ int Kind46Start(Actor *a)
     switch (a->resume) {
     case ACTOR_START:
     case ACTOR_START_SECOND:
-        a->own.bytes[KIND62] = a->kind == 0x62 || a->resume == ACTOR_START_SECOND;
-        a->own.bytes[DROPPED] = 0;
-        a->own.bytes[HELD] = 0;
+        own(a)->kind62 = a->kind == 0x62 || a->resume == ACTOR_START_SECOND;
+        own(a)->dropped = 0;
+        own(a)->held = 0;
         a->anim_flags |= 0x02;
         a->flags |= 0x90;
         if (a->spawn_byte & 0x80) {
             a->flags &= 0x7F;
             ActorMotionPreset(a, 0x2B);
             AnimStart(a, 3);
-            a->own.bytes[FLY_LEFT] = 0x18;
+            own(a)->fly_left = 0x18;
             a->resume = FLY_OFF;
             return 1;
         }
@@ -173,17 +170,17 @@ int Kind46Start(Actor *a)
         return 1;
     case FLY_OFF:
         ActorFly(a);
-        if (--a->own.bytes[FLY_LEFT])
+        if (--own(a)->fly_left)
             return 1;
         return ActorEndPlaced(a);
     case CATCH:
-        if (a->own.bytes[DROPPED])
+        if (own(a)->dropped)
             return shake_start(a);
         if (g.player_hurt_count || (g.player_no_landing & 0x80) || !ActorZoneHasTestPoint(a, ZONE))
             return 1;
         a->facing = !g.actors[0].flip;
         g.actors[0].resume = PLAYER_AT_HELD;
-        a->own.bytes[HELD]++;
+        own(a)->held++;
         g.player_saved_x = pixels(a->x);                /* Point145DToActor: his saved place at it, 12 below its y */
         g.player_saved_y = (uint16_t)(pixels(a->y) + 12);
         a->resume = HOLD_PLACE;
@@ -191,20 +188,20 @@ int Kind46Start(Actor *a)
     case HOLD_PLACE:
         g.actors[0].x = with_pixels(g.actors[0].x, pixels(a->x));       /* PlayerToActor: at it, 12 below its y */
         g.actors[0].y = with_pixels(g.actors[0].y, (uint16_t)(pixels(a->y) + 12));
-        a->own.bytes[FRAMES] = 0x30;
+        own(a)->frames = 0x30;
         if (!(uint8_t)g.player_no_actor_landing)
-            a->own.bytes[HELD] = 0;
+            own(a)->held = 0;
         a->resume = HOLD_FRAMES;
         return 1;
     case HOLD_FRAMES:
-        if (--a->own.bytes[FRAMES]) {
+        if (--own(a)->frames) {
             if (!(uint8_t)g.player_no_actor_landing)
-                a->own.bytes[HELD] = 0;
+                own(a)->held = 0;
             return 1;
         }
         return shake_start(a);
     case SHAKE_STEP:
-        if (--a->own.bytes[FRAMES]) {
+        if (--own(a)->frames) {
             shake_body(a);
             return 2;
         }
@@ -212,14 +209,14 @@ int Kind46Start(Actor *a)
     case FALL:
         AnimStep(a);
         ActorFall(a);
-        if (a->own.bytes[KIND62] && (uint8_t)pixels(a->y) >= LAND_Y)
+        if (own(a)->kind62 && (uint8_t)pixels(a->y) >= LAND_Y)
             return landed(a);
         if (!fall_tile_test(a, &ended)) {
             if (ended)
                 return ActorEndPlaced(a);
             return 1;
         }
-        if (ACTOR_ON_SCREEN(a) && !a->own.bytes[KIND62])
+        if (ACTOR_ON_SCREEN(a) && !own(a)->kind62)
             SoundQueueAdd(0x18);
         return landed(a);
     case FALL_ON:
@@ -241,7 +238,7 @@ int Kind46Start(Actor *a)
 int Kind46Wait(Actor *a)
 {
     if (ActorStopsShot(a))
-        a->own.bytes[DROPPED] = 0x01;
+        own(a)->dropped = 0x01;
     if (!(a->spawn_byte & 0x02))
         return ACTOR_GOES_ON;
     return ActorEndOutOfRange(a, 0);

@@ -1,6 +1,6 @@
 /*
  * actor_own.h: what the actor files share and the rest of the game does
- * not: each kind's view of its own bytes, the 24-bit motion arithmetic, the
+ * not: the shared views of the own bytes, the 24-bit motion arithmetic, the
  * kinds' code by number, and the calls into areas whose headers do not have
  * them yet.
  */
@@ -14,56 +14,10 @@
 #include "system/unconverted.h"
 #include "video/video.h"           /* TileSlotClaim, TileSlotFill (wanted there), PaletteLoad */     /* SoundQueueAdd (audio's, not converted yet) */
 
-/* ---- each kind's own bytes (Actor.own.bytes) ----
+/* ---- each kind's own bytes: Actor.own, its views in kind_own.h ---- */
 
-   Where each of the record's bytes is in own.bytes: the one place the
-   layout is written (it follows state.h's comment). A change to own's
-   layout changes this list, and every view below follows. +$16-$17 and
-   +$29-$2A stay here for the kinds that keep their own bytes there (kinds
-   $41, $57, $5C, $5D, $68 and the course platforms do); a kind whose +$16
-   is a probe list uses Actor.probes, one whose +$29 is its picture list
-   Actor.own_pictures, as stream and +$4A-$4B. */
-enum OwnPlace {
-    OWN_0A, OWN_11, OWN_13, OWN_16, OWN_17, OWN_18, OWN_29, OWN_2A, OWN_35, OWN_36,
-    OWN_3A, OWN_3B, OWN_3C, OWN_3D, OWN_3E, OWN_3F, OWN_40, OWN_41, OWN_42, OWN_43,
-    OWN_44, OWN_45, OWN_46, OWN_47, OWN_48, OWN_49, OWN_4C, OWN_4D, OWN_4E, OWN_4F,
-    OWN_4A, OWN_4B,         /* the same bytes as Actor.stream: a kind uses one or the other */
-    /* Shared places: OWN_16-OWN_18 are the bytes of Actor.probes and probe_at,
-       OWN_29-OWN_2A those of own_pictures, as OWN_4A-OWN_4B are stream's. A
-       kind uses each place either as the named field or as its own, never
-       both (the record, 2026-11-20: of the kinds whose code names +$16-$18
-       or +$29-$2A for itself, $5C (its path, +$18 a flag), $68 (riding
-       flags), the chain's row, the course platforms' flag and $5D (+$29 its
-       land sound) reach no routine that reads those places as probes or a
-       picture list; $41, $56 and $57's "look table" at +$16 is read only by
-       ActorSnapToGround on their own record: it is their probe list, a
-       $D2xx list among the other kinds'; kind $57's K57_SHOT_SOUND is the
-       sound $17, an immediate, not the byte at +$17) */
-    OWN_BYTES
-};
-
-_Static_assert(OWN_BYTES == sizeof(((Actor *)0)->own.bytes), "OwnPlace follows own.bytes");
-
-/* the story's figures (kinds $36, $95, $96): their counts */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of its walk or step */
-    uint8_t step;               /* +$41: kind $95: part 8's step; the hops left */
-    uint8_t between[OWN_4C - OWN_42];
-    uint8_t hop;                /* +$4C: kind $95: the hops' set, then its offset (set * 2) */
-} FigureOwn;
-
-_Static_assert(sizeof(FigureOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static inline FigureOwn *figure(Actor *a) { return (FigureOwn *)a->own.bytes; }
-
-/* ActorBobY's byte, +$49: which way the bob goes (0 down) */
-typedef struct {
-    uint8_t before[OWN_49];
-    uint8_t rising;             /* +$49 */
-} BobOwn;
-
-static inline BobOwn *bob(Actor *a) { return (BobOwn *)a->own.bytes; }
+static inline FigureOwn *figure(Actor *a) { return &a->own.figure; }
+static inline BobOwn *bob(Actor *a) { return &a->own.bob; }
 
 /* ---- 24-bit motion: positions 16.8 that wrap at 24 bits, speeds 16.8
    kept sign-extended from 24 ---- */

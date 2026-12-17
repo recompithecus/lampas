@@ -11,23 +11,7 @@
 #include "player/player.h"
 
 /* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: the second entry's sink, frames left */
-    uint8_t hit;                /* +$41: counted up by its second entry; nonzero, its wait routine tests nothing */
-    uint8_t taken;              /* +$42: nonzero, it is taken up and goes on */
-    uint8_t shots;              /* +$43: counted up each frame a shot reaches it */
-    uint8_t unused_44;          /* +$44: Kind79SlotClear's offset (not kept) */
-    uint8_t first_y_low;        /* +$45: the first of a pair: its y pixels as it was placed, low byte */
-    uint8_t first_y_high;       /* +$46: high byte */
-    uint8_t wait;               /* +$47: frames left before it can be taken up (counted down) */
-    uint8_t unused_48;          /* +$48 */
-    uint8_t low;                /* +$49: nonzero, it came up past y $0032: state $8C each frame */
-} K79Own;
-
-_Static_assert(sizeof(K79Own) <= sizeof(((Actor *)0)->own.bytes), "a view fits the own bytes");
-
-static inline K79Own *k79(Actor *a) { return (K79Own *)a->own.bytes; }
+static inline Kind79Own *k79(Actor *a) { return &a->own.k79; }
 
 enum {
     RISE = ACTOR_RESUME_OWN,    /* each frame: up, until taken */
@@ -112,7 +96,7 @@ static int pose_and_fall(Actor *a)
  */
 int Kind79Rise(Actor *a)
 {
-    K79Own *k = k79(a);
+    Kind79Own *k = k79(a);
     uint16_t px;
 
     switch (a->resume) {
@@ -120,8 +104,7 @@ int Kind79Rise(Actor *a)
         if (!(a->spawn_byte & 0x01)) {
             a->spawn_byte++;
             px = pixels(a->y);
-            k->first_y_low = (uint8_t)px;
-            k->first_y_high = (uint8_t)(px >> 8);
+            k->first_y = px;
             a->y = with_pixels(a->y, (uint16_t)(g.range_y + 0x20));
             a->flags = 0x90;
             a->view_box = 0x08;
@@ -248,7 +231,7 @@ static int Kind79InRange(Actor *a)
  */
 int Kind79Wait(Actor *a)
 {
-    K79Own *k = k79(a);
+    Kind79Own *k = k79(a);
 
     if (k->wait)
         k->wait--;

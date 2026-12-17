@@ -8,7 +8,7 @@
 
 static bool harmless(const Actor *shot)
 {
-    return (shot->own.bytes[OWN_11] & 0x80) != 0;
+    return (shot->own.head.health & 0x80) != 0;
 }
 
 /* turned away from Aladdin by a harmless shot: his flip, turned when his

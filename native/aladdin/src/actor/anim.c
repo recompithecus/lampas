@@ -124,7 +124,7 @@ void AnimStep(Actor *a)
 
 /* An actor's frame as sprite pieces (video's OamDrawActor): the list its
    picture_gfx names in g.actor_pictures, a count byte and then 5 bytes a
-   piece (x, x when mirrored, y, the tile word). The pieces are valid until
+   piece (x, x when mirrored, y, the tile word, decoded here). The pieces are valid until
    the next call. */
 unsigned actor_pieces(const Actor *a, const SpritePiece **pieces)
 {
@@ -145,7 +145,12 @@ unsigned actor_pieces(const Actor *a, const SpritePiece **pieces)
         out[i].x = (int8_t)b[0];
         out[i].x_mirrored = (int8_t)b[1];
         out[i].y = (int8_t)b[2];
-        out[i].tile = (uint16_t)(b[3] | b[4] << 8);
+        /* the tile word, low byte first: tile bits 0-8, palette 9-11, 16 x 16 bit 12, the flips 14 and 15 */
+        out[i].tile = (uint16_t)(b[3] | (b[4] & 0x01) << 8);
+        out[i].palette = b[4] >> 1 & 7;
+        out[i].large = b[4] >> 4 & 1;
+        out[i].flips = b[4] >> 6;
+        out[i].palette_carries = (b[4] & 0x30) == 0x30;     /* bits 12 and 13 both set */
     }
     *pieces = out;
     return n;

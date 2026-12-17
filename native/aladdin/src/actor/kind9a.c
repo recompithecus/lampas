@@ -9,13 +9,7 @@
 #include "data/kinds_b_tables.h"
 
 /* kind $9A's own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t pairs;              /* +$40: pairs of children left to make */
-    uint8_t bounces;            /* +$41: nonzero once burst: Aladdin bounces off it */
-} K9AOwn;
-
-static inline K9AOwn *k9a(Actor *a) { return (K9AOwn *)a->own.bytes; }
+static inline Kind9AOwn *k9a(Actor *a) { return &a->own.k9a; }
 
 #define K99_KIND 0x99
 
@@ -112,7 +106,7 @@ static void Kind9ASpawn(Actor *a)
  */
 int Kind9AStart(Actor *a)
 {
-    K9AOwn *k = k9a(a);
+    Kind9AOwn *k = k9a(a);
 
     switch (a->resume) {
     case ACTOR_START:

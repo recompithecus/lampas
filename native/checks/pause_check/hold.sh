@@ -12,7 +12,7 @@ at=${3:-6433}
 hold=${4:-50}
 out=${HOLD_OUT:-build/aladdin/native/hold}
 res=$(dirname "$bin")/../Resources
-[ -f "$res/cart.dat" ] || res=$(dirname "$bin")
+[ -f "$res/game.dat" ] || res=$(dirname "$bin")
 rm -rf "$out"; mkdir -p "$out"
 shift_by=$((hold + 1))
 awk -v at="$at" -v hold="$hold" -v sh="$shift_by" '
