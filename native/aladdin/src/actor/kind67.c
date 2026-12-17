@@ -6,8 +6,7 @@
 #include "actor/actor_a.h"
 #include "player/player.h"
 
-#define FRAMES OWN_40           /* +$40 (word): frames left of the drift at full speed */
-#define SPEED OWN_42            /* +$42 (word): fractions of a pixel a frame */
+/* its own bytes: kind_own.h's Kind67Own */
 
 #define FULL_FRAMES 0x0080
 #define FULL_SPEED 0x0080
@@ -15,16 +14,8 @@
 
 enum { DOWN_FULL = ACTOR_RESUME_OWN, DOWN_SLOW, DOWN_REST, UP_FULL, UP_SLOW, UP_REST };
 
-static uint16_t own_word(const Actor *a, int at)
-{
-    return (uint16_t)(a->own.bytes[at] | a->own.bytes[at + 1] << 8);
-}
-
-static void own_word_set(Actor *a, int at, uint16_t v)
-{
-    a->own.bytes[at] = (uint8_t)v;
-    a->own.bytes[at + 1] = (uint8_t)(v >> 8);
-}
+static Kind67Own *own(Actor *a) { return &a->own.k67; }
+static const Kind67Own *own_c(const Actor *a) { return &a->own.k67; }
 
 /* the backdrop's y offset, 32 bits from $1A2B */
 static uint32_t offset_get(void)
@@ -45,7 +36,7 @@ static void offset_set(uint32_t v)
  */
 static void BackdropDriftDown(const Actor *a)
 {
-    offset_set(offset_get() - own_word(a, SPEED));
+    offset_set(offset_get() - own_c(a)->speed);
 }
 
 /*
@@ -54,7 +45,7 @@ static void BackdropDriftDown(const Actor *a)
  */
 static void BackdropDriftUp(const Actor *a)
 {
-    offset_set(offset_get() + own_word(a, SPEED));
+    offset_set(offset_get() + own_c(a)->speed);
 }
 
 /*
@@ -63,16 +54,16 @@ static void BackdropDriftUp(const Actor *a)
  */
 static void ActorCount42Down(Actor *a)
 {
-    uint16_t v = own_word(a, SPEED);
+    uint16_t v = own(a)->speed;
 
-    own_word_set(a, SPEED, v ? (uint16_t)(v - 1) : 0);
+    own(a)->speed = v ? (uint16_t)(v - 1) : 0;
 }
 
 /* a drift's start: its frames and speed */
 static void drift_start(Actor *a)
 {
-    own_word_set(a, FRAMES, FULL_FRAMES);
-    own_word_set(a, SPEED, FULL_SPEED);
+    own(a)->frames = FULL_FRAMES;
+    own(a)->speed = FULL_SPEED;
 }
 
 /*
@@ -92,15 +83,15 @@ int Kind67Start(Actor *a)
         return 1;
     case DOWN_FULL:
         BackdropDriftDown(a);
-        own_word_set(a, FRAMES, (uint16_t)(own_word(a, FRAMES) - 1));
-        if (own_word(a, FRAMES))
+        own(a)->frames--;
+        if (own(a)->frames)
             return 1;
         a->resume = DOWN_SLOW;
         return 1;
     case DOWN_SLOW:
         ActorCount42Down(a);
         BackdropDriftDown(a);
-        if (own_word(a, SPEED))
+        if (own(a)->speed)
             return 1;
         a->resume = DOWN_REST;
         return REST_FRAMES;
@@ -110,15 +101,15 @@ int Kind67Start(Actor *a)
         return 1;
     case UP_FULL:
         BackdropDriftUp(a);
-        own_word_set(a, FRAMES, (uint16_t)(own_word(a, FRAMES) - 1));
-        if (own_word(a, FRAMES))
+        own(a)->frames--;
+        if (own(a)->frames)
             return 1;
         a->resume = UP_SLOW;
         return 1;
     case UP_SLOW:
         ActorCount42Down(a);
         BackdropDriftUp(a);
-        if (own_word(a, SPEED))
+        if (own(a)->speed)
             return 1;
         a->resume = UP_REST;
         return REST_FRAMES;

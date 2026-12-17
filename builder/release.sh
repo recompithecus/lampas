@@ -51,6 +51,15 @@ Aladdin Builder makes a native build of **Aladdin** (Super Nintendo, 1993) from 
 
 The game's data is copyrighted, so the builder does not include it: you provide your ROM, the builder checks it by MD5, takes the data the game reads from it (the ROM's code is not used: the C stands for it), has the game make its level select's pictures from that data, and produces a game that runs on its own. The ROM is not needed once the build is done.
 
+### New in 1.06
+- **The builder does all the converting**: when it builds, it turns your cartridge's data into the game's own data file (\`game.dat\`): its tables, its graphics already unpacked, the title's, Genie's and ending's Mode 7 pictures finished, and its sound bank. The game only loads that file; it no longer reads anything in the cartridge's format. The game plays and looks the same.
+- **Saved games from 1.05 and earlier do not load** in 1.06.
+
+### New in 1.05
+- **Older Windows graphics**: on a PC without Direct3D 12 the game draws with Direct3D 11; with Direct3D 12 it uses that, as before.
+- **Lighter on the CPU**: the game's code no longer imitates the Super Nintendo's hardware (its sound chip, video memory, per-line effects and controller); it is plain C structures throughout, and its tables are read once at start. The engine's sound mix and picture building take less time too. The game plays and looks the same.
+- **Saved games from 1.04 and earlier do not load** in 1.05: the saved state's layout changed.
+
 ### New in 1.04
 - **The pause menu's controls are a plain list** in place of the controller picture: each thing you can do (move, look up, crouch, jump, dash, throw, hover, open the menu) with its key and its controller button side by side. Choose a key or a button to change it: a key's place takes only a key, a button's only a controller button.
 
@@ -85,7 +94,7 @@ The game is finished: played through to The End.
 - **Sprites made of several pieces** (such as the lava level's fireballs) no longer show dark lines across them.
 
 ### Features
-- **Native**: the game's own C for your machine, no emulator; drawn by the GPU (Metal on the Mac, Direct3D 12 on Windows, Vulkan on Linux).
+- **Native**: the game's own C for your machine, no emulator; drawn by the GPU (Metal on the Mac, Direct3D 12 on Windows (Direct3D 11 where there is no Direct3D 12), Vulkan on Linux).
 - **Widescreen at any shape**, 4:3 to ultrawide: a wider window shows more of the level, filled past its edges from its own art; play keeps the original's distances.
 - **Smooth motion at any refresh rate**: the original's 60 Hz logic, every picture eased between updates.
 - **Runahead**: a press shows one update sooner; the game itself is untouched.
@@ -98,7 +107,7 @@ The original's password screens and options screen are gone in their place.
 
 ### Download
 - **macOS** (12 or later, Apple silicon and Intel; the game it builds needs the same): \`AladdinBuilder-$VERSION-macOS.zip\`. Unzip and open Aladdin Builder. It is not notarized: if macOS refuses to open it, Control-click it and choose Open, or allow it in System Settings, Privacy & Security.
-- **Windows** (10 or later, 64-bit; the game it builds needs the same, and a graphics driver with Direct3D 12): \`AladdinBuilder-$VERSION-Windows.zip\`. Unzip it and run \`AladdinBuilder.exe\` from the unzipped folder (the \`game\` folder beside it holds the game's code). It is not signed: if SmartScreen stops it, choose More info, then Run anyway.
+- **Windows** (10 or later, 64-bit; the game it builds needs the same, and a graphics driver with Direct3D 12 or 11): \`AladdinBuilder-$VERSION-Windows.zip\`. Unzip it and run \`AladdinBuilder.exe\` from the unzipped folder (the \`game\` folder beside it holds the game's code). It is not signed: if SmartScreen stops it, choose More info, then Run anyway.
 - **Linux** (x86_64 or arm64; glibc 2.35 or later, which is Ubuntu 22.04, Debian 12, Fedora 36 and anything newer; X11 or XWayland; a graphics driver with Vulkan; GTK 3 for the builder's window): \`AladdinBuilder-$VERSION-Linux-x86_64.tar.gz\` or \`AladdinBuilder-$VERSION-Linux-arm64.tar.gz\`. Extract it and run \`AladdinBuilder\` in the extracted folder (the \`game\` folder beside it holds the game's code). Without a desktop it builds from the terminal: \`./AladdinBuilder --rom YOUR_ROM.sfc --dest FOLDER --build\`. Run the builder, not the program in its \`game\` folder: that is the builder's copy of the game, without its data.
 
 The builder runs the game once, without a window, while it builds (to make the level select's pictures), so the machine that builds needs the graphics driver the game needs.

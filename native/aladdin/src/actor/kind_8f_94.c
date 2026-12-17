@@ -18,14 +18,7 @@ enum {
 };
 
 /* its own bytes: +$40 the crossing's frames left; $94's spawner +$40-$42 */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: $8F: frames left of its crossing; $94: the count it last acted on */
-    uint8_t spark_x;            /* +$41: $94: the next spark's x pixels (low byte) */
-    uint8_t spark_y;            /* +$42: its y pixels (low byte) */
-} Kind8FOwn;
-
-static inline Kind8FOwn *own(Actor *a) { return (Kind8FOwn *)a->own.bytes; }
+static inline Kind8FOwn *own(Actor *a) { return &a->own.k8f; }
 
 /* a crossing: $56 frames from the next */
 static int cross(Actor *a)

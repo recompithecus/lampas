@@ -11,13 +11,7 @@
 #define NO_SET_STAGE 2          /* the stage (g.demo_number) with no set gems kept */
 #define LEVEL_6_LOOKS 6         /* the progress sequence whose gems look and sound otherwise */
 
-/* its own bytes: +$40, the sparkles left to leave */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t sparkles;           /* +$40 */
-} Kind35Own;
-
-static inline Kind35Own *own(Actor *a) { return (Kind35Own *)a->own.bytes; }
+static inline Kind35Own *own(Actor *a) { return &a->own.k35; }
 
 enum {
     UNTOUCHED = ACTOR_RESUME_OWN,   /* each frame until Aladdin touches it */

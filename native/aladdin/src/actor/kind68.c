@@ -11,7 +11,6 @@
  * at $70:0040; on the retail board's open bus the values differ, so the
  * platform always moves: plan section 1 item 8).
  */
-#include <stddef.h>
 #include "video/view.h"
 
 #include "actor/kinds_c.h"
@@ -22,33 +21,12 @@
 #define MAKER 0x0F              /* +$07 of the spawner */
 #define EMPTY_TILE 0x7F80       /* the tile put while it is on its way out */
 
-/* its own bytes: +$16-$17 hold the rider flags (the original's $16 and $17), +$19 (word) its way
-   back (the speed's low word), +$1C its leg's blocks left (the acceleration across), +$20 its
-   pause (gravity) */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t wait[2];            /* +$40-$41: frames of its first wait; later its pause's */
-    uint8_t block_x[2];         /* +$42-$43: where its next blocks are written */
-    uint8_t block_y[2];         /* +$44-$45 */
-    uint8_t unused46;
-    uint8_t shape;              /* +$47: its shape (bit 0 of its ways) */
-    uint8_t unused48;
-    uint8_t last_x;             /* +$49: its x pixels' low byte when it last wrote */
-    uint8_t unused4c[OWN_4A - OWN_4C];  /* +$4C-$4F: its kept place (ActorKeepSpot) */
-    uint8_t alt;                /* +$4A: bit 0 flips at each block step */
-} Kind68Own;
-
-_Static_assert(sizeof(Kind68Own) <= OWN_BYTES, "a view fits the own bytes");
-_Static_assert(offsetof(Kind68Own, last_x) == OWN_49 && offsetof(Kind68Own, alt) == OWN_4A, "the view follows OwnPlace");
-
-static Kind68Own *own(Actor *a) { return (Kind68Own *)a->own.bytes; }
-
-static uint16_t word(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
-static void set_word(uint8_t *b, uint16_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); }
-
-/* +$19: 0 on the way out, 1 on the way back (a word) */
-static uint16_t back(const Actor *a) { return (uint16_t)a->speed_x; }
-static void set_back(Actor *a, uint16_t v) { a->speed_x = (int32_t)(((uint32_t)a->speed_x & ~0xFFFFu) | v); }
+/* its own bytes: kind_own.h's Kind68Own (+$16-$17 its rider flags, its
+   kept place for ActorKeepSpot at +$4C). The original's +$19 (word, its way
+   back), +$1C (its leg's blocks left), +$1D (word, his x as its wait began)
+   and +$20 (its pause after he leaves) are Actor's a->way_back,
+   a->leg_blocks, a->rider_x and a->rider_pause */
+static Kind68Own *own(Actor *a) { return &a->own.k68; }
 
 enum {
     SPAWNER = ACTOR_RESUME_OWN,
@@ -65,7 +43,7 @@ enum {
  */
 static bool block_in_bounds(Actor *a)
 {
-    return (uint16_t)(word(own(a)->block_x) - 0x20) < 0x00C0;
+    return (uint16_t)(own(a)->block_x - 0x20) < 0x00C0;
 }
 
 /*
@@ -80,10 +58,10 @@ static void block_step(Actor *a)
     uint8_t pick = (uint8_t)((o->shape << 1) | a->facing);
     int16_t dy = k68_block_step_y(o->alt & 1, pick);
 
-    set_word(o->block_x, (uint16_t)(word(o->block_x) + k68_block_step_x(o->alt & 1, pick)));
-    if (back(a))
+    o->block_x = (uint16_t)(o->block_x + k68_block_step_x(o->alt & 1, pick));
+    if (a->way_back)
         dy = (int16_t)-dy;
-    set_word(o->block_y, (uint16_t)(word(o->block_y) + dy));
+    o->block_y = (uint16_t)(o->block_y + dy);
 }
 
 /*
@@ -94,7 +72,7 @@ static void block_step(Actor *a)
 static void platform_move(Actor *a)
 {
     Kind68Own *o = own(a);
-    uint8_t pick = (uint8_t)((((o->shape << 1) | (back(a) & 0xFF)) << 1) | a->facing);
+    uint8_t pick = (uint8_t)((((o->shape << 1) | (a->way_back & 0xFF)) << 1) | a->facing);
     uint8_t at = k68_move_at((uint8_t)(pick + k68_move_list(a->spawn_byte)));
 
     a->x = wrap24(a->x + k68_move_x(at));
@@ -111,13 +89,13 @@ static void platform_move(Actor *a)
 static void tile_actor_draw(Actor *a)
 {
     Kind68Own *o = own(a);
-    uint8_t pick = (uint8_t)((((o->alt ^ (uint8_t)back(a)) << 1 | a->flip) & 0xFF) << 2);
+    uint8_t pick = (uint8_t)((((o->alt ^ (uint8_t)a->way_back) << 1 | a->flip) & 0xFF) << 2);
     uint16_t tile = k68_tile(o->shape, pick, 0), below = k68_tile(o->shape, pick, 1);
-    uint16_t x = word(o->block_x), y = word(o->block_y);
+    uint16_t x = o->block_x, y = o->block_y;
 
-    TileChangeAdd(back(a) ? tile : EMPTY_TILE, x, y);
+    TileChangeAdd(a->way_back ? tile : EMPTY_TILE, x, y);
     if (below)
-        TileChangeAdd(back(a) ? below : EMPTY_TILE, x, (uint16_t)(y + 0x10));
+        TileChangeAdd(a->way_back ? below : EMPTY_TILE, x, (uint16_t)(y + 0x10));
 }
 
 /*
@@ -129,7 +107,7 @@ static bool player_on(Actor *a)
 {
     Actor *player = &g.actors[0];
     Kind68Own *o = own(a);
-    uint16_t kept_x = (uint16_t)(a->own.bytes[OWN_4C] | a->own.bytes[OWN_4D] << 8);
+    uint16_t kept_x = o->kept.x;
     uint8_t pick, spot_at, box_at;
     uint16_t spot_x, spot_y, box_x, box_y, half_w, half_h, feet, top;
     bool rising = (int8_t)(player->speed_y >> 16) < 0;
@@ -182,26 +160,24 @@ static bool player_on(Actor *a)
 int Kind68Wait(Actor *a)
 {
     Actor *player = &g.actors[0];
-    uint8_t *on = &a->own.bytes[OWN_16], *was_on = &a->own.bytes[OWN_17];
-    uint16_t kept = pixels(player->x);
+    uint8_t *on = &own(a)->rider_on, *was_on = &own(a)->rider_was_on;
 
-    /* the original keeps his x in its +$1D (the vertical speed's low word) */
-    a->speed_y = (int32_t)(((uint32_t)a->speed_y & ~0xFFFFu) | kept);
+    a->rider_x = pixels(player->x);     /* the original's +$1D, the vertical speed's low word */
     *on = 0;
-    if (a->accel_y) {
-        a->accel_y--;
+    if (a->rider_pause) {
+        a->rider_pause--;
     } else if (player_on(a)) {
-        uint16_t kept_x = (uint16_t)(a->own.bytes[OWN_4C] | a->own.bytes[OWN_4D] << 8);
+        uint16_t kept_x = own(a)->kept.x;
 
         *on = 1;
         player->x = with_pixels(player->x, (uint16_t)(pixels(a->x) - kept_x + pixels(player->x)));
         if (PlayerOnFirmGroundProbe8() || PlayerOnFirmGroundProbe4() || PlayerOnFirmGround())
-            player->x = with_pixels(player->x, (uint16_t)a->speed_y);
+            player->x = with_pixels(player->x, a->rider_x);
     }
     if (!(g.scroll_limit_y >> 8))
         return ActorEndPlaced(a);
     if (!*on && *was_on)
-        a->accel_y = 8;
+        a->rider_pause = 8;
     *was_on = *on;
     return ACTOR_GOES_ON;
 }
@@ -239,22 +215,22 @@ static int start(Actor *a)
     a->anim_flags = 0x03;
     a->flags = 0x90;
     o->alt = 0;
-    set_back(a, 0);
-    a->accel_y = 0;
-    a->own.bytes[OWN_16] = 0;
-    a->own.bytes[OWN_17] = 0;
-    set_word(o->block_x, k68_block_x(v07));
-    set_word(o->block_y, k68_block_y(v07));
-    a->accel_x = k68_leg_blocks(v07);
+    a->way_back = 0;
+    a->rider_pause = 0;
+    o->rider_on = 0;
+    o->rider_was_on = 0;
+    o->block_x = k68_block_x(v07);
+    o->block_y = k68_block_y(v07);
+    a->leg_blocks = k68_leg_blocks(v07);
     ways = k68_ways(v07);
     a->facing = (uint8_t)(ways >> 2);
     a->flip = (uint8_t)(a->facing ^ 1);
     o->shape = (uint8_t)(ways & 1);
-    o->unused48 = 0;
+    o->cleared48 = 0;
     o->last_x = (uint8_t)pixels(a->x);
     ActorKeepSpot(a);
     AnimStart(a, k68_pose(o->shape));
-    set_word(o->wait, k68_start_wait(v07));
+    o->first_wait = k68_start_wait(v07);
     a->resume = FIRST_WAIT;
     return 1;
 }
@@ -280,16 +256,16 @@ static int move_frame(Actor *a)
     if (block_in_bounds(a))
         tile_actor_draw(a);
     block_step(a);
-    if (--a->accel_x) {
+    if (--a->leg_blocks) {
         o->alt ^= 1;
         return 1;
     }
-    a->accel_x = k68_leg_blocks(a->spawn_byte);
-    set_back(a, (uint16_t)(back(a) ^ 1));
+    a->leg_blocks = k68_leg_blocks(a->spawn_byte);
+    a->way_back ^= 1;
     a->facing ^= 1;
     block_step(a);
     o->alt ^= 1;
-    o->wait[0] = k68_pause((uint8_t)back(a));
+    o->pause = k68_pause((uint8_t)a->way_back);
     a->resume = PAUSE;
     return 1;
 }
@@ -302,8 +278,8 @@ int Kind68Code(Actor *a)
     case ACTOR_START_SECOND:
         return ActorRunAs(a, Kind69Start, ACTOR_START);
     case FIRST_WAIT:
-        set_word(own(a)->wait, (uint16_t)(word(own(a)->wait) - 1));
-        if (word(own(a)->wait))
+        own(a)->first_wait--;
+        if (own(a)->first_wait)
             return 1;
         a->resume = MOVE;           /* the leg's loop begins with its own frame */
         return 1;
@@ -311,7 +287,7 @@ int Kind68Code(Actor *a)
         return move_frame(a);
     case PAUSE:
         ActorKeepSpot(a);
-        if (--own(a)->wait[0])
+        if (--own(a)->pause)
             return 1;
         a->resume = MOVE;
         return 1;

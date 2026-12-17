@@ -13,12 +13,11 @@
 #include "audio/sound.h"
 #include "data/kinds_d_tables.h"
 
-/* its own bytes */
-#define BOUNCES OWN_40          /* bounces left; then frames left breaking */
-#define LET_GO OWN_45           /* nonzero: its holder has let it go */
-#define COUNTER OWN_4C          /* the record counting its kind's live ones: its index (+$4C-$4D) */
-#define HOLDER OWN_4E           /* the record of the actor holding it: its index (+$4E-$4F) */
-#define LIVE OWN_4B             /* in the counting record: how many are live */
+/* its own bytes: its bounces (own.k53), and its pair's (own.pair: let_go,
+   nonzero once its holder has let it go; sender, the record counting its
+   kind's live ones, in its live; other, its holder) */
+static inline Kind53Own *own(Actor *a) { return &a->own.k53; }
+static inline PairOwn *pair(Actor *a) { return &a->own.pair; }
 
 enum {
     HELD = ACTOR_RESUME_OWN,    /* each frame held */
@@ -28,11 +27,6 @@ enum {
     THROWN                      /* each frame of its throw (its second state) */
 };
 
-static uint16_t own16(const Actor *a, unsigned at)
-{
-    return (uint16_t)(a->own.bytes[at] | a->own.bytes[at + 1] << 8);
-}
-
 /* It breaks: animation 8 (with sound $24 when it can be hit) for $28
    frames, then its kind's live count in its counter down one. */
 static int start_break(Actor *a)
@@ -40,7 +34,7 @@ static int start_break(Actor *a)
     AnimStart(a, 8);
     if ACTOR_ON_SCREEN(a)
         SoundQueueAdd(0x24);
-    a->own.bytes[BOUNCES] = 0x28;
+    own(a)->bounces = 0x28;
     a->resume = BREAK;
     return 1;
 }
@@ -61,7 +55,7 @@ static bool fly_frame(Actor *a)
    or, the eighth time, stop being hittable and break. */
 static int bounce(Actor *a)
 {
-    if (--a->own.bytes[BOUNCES]) {
+    if (--own(a)->bounces) {
         if ACTOR_ON_SCREEN(a)
             SoundQueueAdd(0x30);
         ActorSpeedYSet(a, 0x4E);
@@ -89,7 +83,7 @@ static int bounce(Actor *a)
  */
 int Kind53Held(Actor *a)
 {
-    const Actor *holder = &g.actors[own16(a, HOLDER)];
+    const Actor *holder = &g.actors[pair(a)->other];
 
     switch (a->resume) {
     case ACTOR_START:
@@ -97,19 +91,19 @@ int Kind53Held(Actor *a)
         a->flags = 0x90;
         a->probes = k53_probes();
         a->look = 0x0600;
-        a->own.bytes[LET_GO] = 0;
+        pair(a)->let_go = 0;
         a->facing = a->flip = 1;
         AnimStart(a, 7);
         a->resume = HELD;
         return 1;
     case HELD:
-        if (!a->own.bytes[LET_GO]) {
+        if (!pair(a)->let_go) {
             a->facing = holder->facing;
             a->flip = holder->flip;
             a->x = with_pixels(a->x, (uint16_t)(k53_held_x(holder->frame) + pixels(holder->x)));
             a->y = with_pixels(a->y, (uint16_t)(k53_held_y(holder->frame) + pixels(holder->y)));
-            a->own.bytes[LET_GO] = holder->own.bytes[LET_GO];
-            if (!a->own.bytes[LET_GO])
+            pair(a)->let_go = holder->own.pair.let_go;
+            if (!pair(a)->let_go)
                 return 1;
         }
         ActorMotionReset(a, 0x10);
@@ -122,7 +116,7 @@ int Kind53Held(Actor *a)
             return 1;
         SoundQueueAdd(0x30);
         ActorMotionPreset(a, 0x42);
-        a->own.bytes[BOUNCES] = 0x09;
+        own(a)->bounces = 0x09;
         a->resume = FLY;
         return 1;
     case FLY:
@@ -141,9 +135,9 @@ int Kind53Held(Actor *a)
         return start_break(a);
     case BREAK:
         AnimStep(a);
-        if (--a->own.bytes[BOUNCES])
+        if (--own(a)->bounces)
             return 1;
-        g.actors[own16(a, COUNTER)].own.bytes[LIVE]--;
+        g.actors[pair(a)->sender].own.pair.live--;
         return ActorEndPlaced(a);
     default:
         return 1;

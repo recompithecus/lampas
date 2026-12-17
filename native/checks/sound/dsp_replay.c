@@ -22,6 +22,12 @@
 #include "audio/music.h"
 #include "audio/sound.h"
 #include "data/data.h"
+#include "data/sound_tables.h"
+
+/* the game's runahead, which sound.c and music.c ask: none here */
+int runahead_ahead(void) { return 0; }
+int runahead_guard(void) { return 0; }
+int runahead_headless(void) { return 1; }
 
 typedef struct { uint32_t sample; uint8_t reg, value; } Write;
 
@@ -29,7 +35,7 @@ static Write *w;
 static uint32_t nw, at, samples;
 static const char *apu_path;
 static uint8_t dsp[128];
-static nshvc_sample source[DRIVER_SOURCES];
+static nshvc_sample source[SOUND_SAMPLES];
 static int8_t fir[8];
 
 static void load(void)
@@ -85,7 +91,7 @@ static void put(uint8_t reg, uint8_t value)
         nshvc_voice_pitch((uint32_t)v, (uint16_t)((dsp[v * 16 + 2] | dsp[v * 16 + 3] << 8) & 0x3FFF));
         return;
     case 0x4:
-        if (value < DRIVER_SOURCES)
+        if (value < SOUND_SAMPLES)
             nshvc_voice_sample((uint32_t)v, source[value]);
         return;
     case 0x5: case 0x6: case 0x7:
@@ -99,7 +105,7 @@ static void put(uint8_t reg, uint8_t value)
     switch (reg) {
     case 0x4C:
         for (i = 0; i < 8; i++)
-            if (value & (1u << i) && dsp[i * 16 + 4] < DRIVER_SOURCES)
+            if (value & (1u << i) && dsp[i * 16 + 4] < SOUND_SAMPLES)
                 nshvc_voice_key_on((uint32_t)i, source[dsp[i * 16 + 4]]);
         break;
     case 0x5C:
@@ -140,7 +146,7 @@ static void init(void)
     data_load();
     load();
     SoundSetsLoad();            /* the samples, as the game loads them */
-    memcpy(source, sound_data()->source, sizeof source);
+    memcpy(source, sound_samples(), sizeof source);
     printf("dsp_replay: %u DSP writes\n", nw);
 }
 

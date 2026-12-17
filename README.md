@@ -69,7 +69,7 @@ machine. The ROM is not needed once the build is done. ([builder/README.md](buil
   ([PAUSE.md](docs/aladdin/native/PAUSE.md))
 - **Controllers.** Every connected controller plays and works the menus; the left stick works as the d-pad.
 - **Portable.** Options, saves and progress live in a folder beside the game.
-- **macOS (Metal), Windows (Direct3D 12) and Linux (Vulkan)** from one source.
+- **macOS (Metal), Windows (Direct3D 12, or Direct3D 11 without it) and Linux (Vulkan)** from one source.
   ([BUILD.md](docs/aladdin/native/BUILD.md))
 
 In their place, the original's password screens and options screen are gone

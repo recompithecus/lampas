@@ -5,15 +5,8 @@
 #include "actor/actor_own.h"
 #include "audio/sound.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left */
-    uint8_t unused_41;          /* +$41 */
-    uint8_t hits;               /* +$42: set when it is hit (by its hit code); 1 the first time */
-} K4DOwn;
-
-static inline K4DOwn *k4d(Actor *a) { return (K4DOwn *)a->own.bytes; }
+/* its own bytes (kind_own.h) */
+static inline Kind4DOwn *k4d(Actor *a) { return &a->own.k4d; }
 
 enum { WAIT_HIT = ACTOR_RESUME_OWN, PAUSE, FALL, STAY };
 
@@ -33,7 +26,7 @@ enum { WAIT_HIT = ACTOR_RESUME_OWN, PAUSE, FALL, STAY };
  */
 int Kind4DStart(Actor *a)
 {
-    K4DOwn *k = k4d(a);
+    Kind4DOwn *k = k4d(a);
 
     switch (a->resume) {
     case ACTOR_START:
@@ -88,7 +81,7 @@ int Kind4DStart(Actor *a)
  */
 int ActorWaitTest42Anim(Actor *a)
 {
-    K4DOwn *k = k4d(a);
+    Kind4DOwn *k = k4d(a);
 
     if (!k->hits) {
         if (ActorBouncesPlayer(a))

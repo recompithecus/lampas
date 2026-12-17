@@ -8,18 +8,8 @@
 #include "audio/sound.h"
 #include "data/kinds_b_tables.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of the fall */
-    uint8_t kept_07;            /* +$41: its +$07, kept over the copy's spawn */
-    uint8_t falling;            /* +$42: set while the bit 7 kind falls (its wait routine reads it) */
-    uint8_t cleared_43;         /* +$43: cleared as it starts */
-    uint8_t between[OWN_4C - OWN_44];
-    uint8_t carry_box;          /* +$4C: the box ActorTestCarries tests the player with */
-} K5BOwn;
-
-static inline K5BOwn *k5b(Actor *a) { return (K5BOwn *)a->own.bytes; }
+/* its own bytes: own.k5b (kind_own.h), and own.carry for the carry */
+static inline Kind5BOwn *k5b(Actor *a) { return &a->own.k5b; }
 
 enum { POSE_1 = ACTOR_RESUME_OWN, COPY, RISE, PAUSE, FALL };
 
@@ -50,14 +40,14 @@ static int thrown(Actor *a)
  */
 int Kind5BStart(Actor *a)
 {
-    K5BOwn *k = k5b(a);
+    Kind5BOwn *k = k5b(a);
     uint8_t wait;
 
     switch (a->resume) {
     case ACTOR_START_SECOND:            /* 83:DFC9: a JML to ActorEndPlaced */
         return ActorEndPlaced(a);
     case ACTOR_START:
-        k->cleared_43 = 0;
+        a->own.carry.rides = 0;
         k->falling = 0;
         a->flags |= 0x90;
         k->kept_07 = a->spawn_byte;
@@ -124,7 +114,7 @@ int ActorWaitStepSounds(Actor *a)
         (void)ActorHurtsPlayerOnTouch(a);
     } else {
         ActorCarryPlayer(a);
-        k5b(a)->carry_box = 0x3C;
+        a->own.carry.box = 0x3C;
         ActorTestCarries(a, 0x02);
     }
     return ActorEndIfLeftBehind(a);

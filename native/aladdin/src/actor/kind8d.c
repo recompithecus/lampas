@@ -9,15 +9,7 @@
 #include "data/kinds_c_tables.h"
 
 /* its own bytes (kind $8D keeps the turns, kind $8E its frames and copies) */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t count;              /* +$40: kind $8D: circles left, then frames left of its flight off; kind $8E: frames left */
-    uint8_t copies;             /* +$41: kind $8E: copies left to make (its spawner sets it) */
-} Kind8DOwn;
-
-_Static_assert(sizeof(Kind8DOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind8DOwn *own(Actor *a) { return (Kind8DOwn *)a->own.bytes; }
+static Kind8DOwn *own(Actor *a) { return &a->own.k8d; }
 
 enum {
     IN = ACTOR_RESUME_OWN,      /* kind $8D: each frame flying in */

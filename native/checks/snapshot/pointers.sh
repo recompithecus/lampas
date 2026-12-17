@@ -1,7 +1,7 @@
 #!/bin/bash
 # pointers.sh: every pointer in the game state is one the snapshot writes as a code (FRAMERATE.md 10.2). The compiler's own record
 # layouts give the members of every type GameState holds; the pointer members must be exactly the list system/snapshot.c walks:
-# GameState: chain_head, chain_tail, free_pool, free_pool_b, draw_list; Actor: next, code; VramQueueEntry: from. A new pointer
+# GameState: chain_head, chain_tail, free_pool, free_pool_b, draw_list; Actor: next, code. A new pointer
 # member in any type g holds ends this check with its name. Run from the repository root. Exit 0: the lists are the same.
 set -u
 src=native/aladdin/src
@@ -39,7 +39,7 @@ while stack:
         for w in re.findall(r'\b([A-Z][A-Za-z0-9_]*)\b', ty):
             if w in types: stack.append(w)
 known = {'GameState.chain_head', 'GameState.chain_tail', 'GameState.free_pool', 'GameState.free_pool_b', 'GameState.draw_list',
-         'Actor.next', 'Actor.code', 'VramQueueEntry.from'}
+         'Actor.next', 'Actor.code'}
 print('types reached from GameState: %d; pointer members: %s' % (len(seen), ', '.join(sorted(pointers))))
 if pointers != known:
     print('DIFFERS: not written as codes: %s; listed but absent: %s' % (sorted(pointers - known), sorted(known - pointers)))

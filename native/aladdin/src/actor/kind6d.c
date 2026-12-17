@@ -8,18 +8,9 @@
 #include "data/kinds_b_tables.h"
 #include "map/map.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of a leg, a turn or a wait */
-    uint8_t turns;              /* +$41: the homing way's turns left; then its turn step (1 or $FF) */
-    uint8_t between[OWN_47 - OWN_42];
-    uint8_t step;               /* +$47: the spawner's own +$07, kept while a child is made */
-    uint8_t downed;             /* +$48: counted up by its wait as a shot downs it */
-    uint8_t frame_seen;         /* +$49: the up-and-down way clears it; ActorYByFrame keeps the frame here */
-} K6DOwn;
-
-static inline K6DOwn *k6d(Actor *a) { return (K6DOwn *)a->own.bytes; }
+/* its own bytes (kind_own.h's Kind6DOwn); its +$49 is ActorYByFrame's
+   frame (own.frame_kept.frame), which the up-and-down way clears */
+static inline Kind6DOwn *k6d(Actor *a) { return &a->own.k6d; }
 
 enum {
     ACROSS_SPEED = ACTOR_RESUME_OWN,    /* way 0: speeding up across */
@@ -96,7 +87,7 @@ static uint8_t hop_preset(const Actor *a)
    one turn on by its step */
 static void home_up_turn(Actor *a)
 {
-    K6DOwn *k = k6d(a);
+    Kind6DOwn *k = k6d(a);
 
     if ((a->facing & 0x0F) != 0x0C && !--k->frames) {
         a->facing = (uint8_t)((a->facing + k->turns) & 0x0F);
@@ -108,7 +99,7 @@ static void home_up_turn(Actor *a)
    made (kept so when none is free) */
 static int spawn_try(Actor *a)
 {
-    K6DOwn *k = k6d(a);
+    Kind6DOwn *k = k6d(a);
 
     k->frames = 0xE0;
     a->spawn_byte = (uint8_t)(a->spawn_byte + 4);
@@ -167,7 +158,7 @@ static uint16_t from_range_x(const Actor *a)
  */
 int Kind6DStart(Actor *a)
 {
-    K6DOwn *k = k6d(a);
+    Kind6DOwn *k = k6d(a);
     uint8_t dir, diff;
     int stops;
 
@@ -189,7 +180,7 @@ int Kind6DStart(Actor *a)
         case 1:
             AnimStart(a, 8);
             a->facing = 0;
-            k->frame_seen = 0;
+            a->own.frame_kept.frame = 0;
             return updown_leg(a);
         case 2:
             AnimStart(a, 2);
@@ -403,7 +394,7 @@ int Kind6DStart(Actor *a)
  */
 int Kind6DWait(Actor *a)
 {
-    K6DOwn *k = k6d(a);
+    Kind6DOwn *k = k6d(a);
     uint8_t way = (uint8_t)(a->spawn_byte & 0x1C);
 
     if (way == 0x1C) {

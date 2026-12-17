@@ -39,7 +39,7 @@ TaskRun LogoScreen(Task *t)
 
     switch (*at) {
     case LOGO_START:
-        NmiDisable();
+        FrameWorkOff();
         ScreenBlank();
         ScrollStateClear();
         OamBufferClear();
@@ -50,7 +50,7 @@ TaskRun LogoScreen(Task *t)
         g.main_layers = 0x01;
         g.sub_layers = 0x01;
         PaletteLoad(LOGO_SET);
-        NmiEnable();
+        FrameWorkOn();
         SongPlay(LOGO_SONG);
         *at = LOGO_DARK;
         return task_wait(t, 60);

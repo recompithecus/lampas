@@ -9,16 +9,7 @@
 #include "actor/actor_own.h"
 #include "map/map.h"
 
-/* its own bytes */
-#define G_CLEARED_40 OWN_40     /* +$40: cleared at its start (read by nothing found) */
-#define G_MOVING OWN_41         /* +$41: counted up while a move is under way, cleared when it ends; nonzero, it does not chase */
-#define G_LANDING OWN_42        /* +$42: frames left of a walk or a settle */
-#define G_IN_AIR OWN_44         /* +$44: set for the frame it leaves the ground; nonzero, it may jump down to Aladdin */
-#define G_GONE OWN_45           /* +$45: counted up when it runs off for good */
-#define G_BACK_OFF OWN_46       /* +$46: nonzero, a wall it cannot climb turns it back */
-#define G_SHOWN OWN_49          /* +$49: nonzero (started by $07 12), it never gives up the chase */
-#define G_STATE OWN_4D          /* +$4D: its wait routine's state */
-#define G_RESTART_AT OWN_4E     /* +$4E: the escort's restart point, a resume point of its code (the original's code word) */
+/* its own bytes are a->own.guard (GuardOwn, kind_own.h) */
 
 /* its resume points: the entries its code words name (the original's
    writes of its resume address, $03) and the places inside its moves */

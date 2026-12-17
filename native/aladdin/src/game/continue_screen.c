@@ -24,7 +24,6 @@
 #define NONE_FIRST_WAIT 0x40        /* frames, then up to $F0 more (Start ends them) when no continues are left */
 #define NONE_MORE_WAIT 0xF0
 #define BEFORE_FADE_FRAMES 0x28
-#define START_HIGH PAD_START
 
 enum {
     K_START, K_NONE_FIRST, K_NONE_LOOP, K_CHOICE, K_BEFORE_FADE, K_FADE
@@ -38,7 +37,7 @@ enum {
  */
 void ContinuesShow(void)
 {
-    g.text_map[DIGIT_PLACE] = (uint16_t)((g.text_map[DIGIT_PLACE] & 0xFF00) | (uint8_t)(TILE_DIGIT_0 + g.continues));
+    g.text_map[DIGIT_PLACE].tile = (uint16_t)((g.text_map[DIGIT_PLACE].tile & 0x300) | (uint8_t)(TILE_DIGIT_0 + g.continues));
     g.text_map_upload++;
 }
 
@@ -74,7 +73,7 @@ TaskRun ContinueScreenTask(Task *t)
     switch (*at) {
     case K_START:
         SongPlay(SONG);
-        NmiDisable();
+        FrameWorkOff();
         ScreenBlank();
         g.level = CONTINUE_LEVEL;
         LevelRamSetup();
@@ -102,7 +101,7 @@ TaskRun ContinueScreenTask(Task *t)
         PaletteLoad(0x4A);
         g.bg_map[1] = g.bg_map[0];
         LevelGraphicsLoadAll();
-        NmiEnable();
+        FrameWorkOn();
         tile_behaviour_clear();
         TextLayoutShow(LAYOUT_SCREEN);
         TaskCreate(FADE_SLOT, 4, TASK_ENTRY_BRIGHTNESS_UP);
@@ -130,7 +129,7 @@ TaskRun ContinueScreenTask(Task *t)
         r = FrameEndTimes(t, 1);
         if (r != TASK_GOES_ON)
             return r;
-        if (!(g.pad_pressed[0] & START_HIGH) && --t->own.continue_screen.wait_left != 0)
+        if (!(g.pad_pressed[0] & PAD_START) && --t->own.continue_screen.wait_left != 0)
             return FrameEndTimes(t, 1);
         *at = K_BEFORE_FADE;
         return FrameEndTimes(t, BEFORE_FADE_FRAMES);

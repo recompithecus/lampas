@@ -15,8 +15,7 @@
 #define K72_LEAVE_MOVE 5            /* the player's move at which it flies off */
 #define K72_CHILD 0x7A              /* the child it starts as it flies off */
 #define K72_FLY_MOTION 0x54         /* the motion preset it flies off on */
-#define K72_PROBE_LOW 0xB5          /* its +$16: the word $D6B5 (no routine reads it as a probe list) */
-#define K72_PROBE_HIGH 0xD6
+#define K72_PROBE_WORD 0xD6B5        /* its +$16: the word $D6B5 (no routine reads it as a probe list) */
 
 enum {
     WAIT_CUE = ACTOR_RESUME_OWN,        /* kind $93: each frame until the scene's cue */
@@ -25,9 +24,6 @@ enum {
     FOLLOW,                             /* kind $72: each frame at the player's place */
     FLY                                 /* each frame it flies off */
 };
-
-/* kind $72's own bytes */
-#define ALONG_MOVE OWN_48               /* +$48: the player's move it last took up */
 
 /*
  * @routine A5:F3F0 Kind93WalkIn
@@ -82,24 +78,23 @@ int Kind72Code(Actor *a)
     case ACTOR_START:
         a->anim_flags |= 0x01;
         a->flags |= 0x90;
-        a->own.bytes[OWN_16] = K72_PROBE_LOW;
-        a->own.bytes[OWN_17] = K72_PROBE_HIGH;
+        a->own.k72.probe_word = K72_PROBE_WORD;
         a->own_pictures = kind72_pictures();
         a->redraw = 0xFF;
         AnimStart(a, 0);
-        a->own.bytes[ALONG_MOVE] = 0;
+        a->own.k72.along_move = 0;
         a->resume = FOLLOW;
         return 1;
     case FOLLOW:
         a->x = with_pixels(a->x, pixels(p->x));
         a->y = with_pixels(a->y, pixels(p->y));
         move = g.player_move;
-        if (move == a->own.bytes[ALONG_MOVE])
+        if (move == a->own.k72.along_move)
             return 1;
         if (move != K72_LEAVE_MOVE) {
-            a->own.bytes[ALONG_MOVE] = move;
+            a->own.k72.along_move = move;
             AnimStart(a, move);
-            a->anim_flags = kind72_flags(p->own.bytes[OWN_41]);
+            a->anim_flags = kind72_flags(p->own.player.pose_timer);
             return 1;
         }
         a->facing = 0;

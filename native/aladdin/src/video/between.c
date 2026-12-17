@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "actor/code_table.h"
 #include "system/runahead.h"
 #include "system/state.h"
 #include "video/between.h"
@@ -40,7 +41,10 @@ typedef struct Kept {
 
 static Kept kept[KEPT_MAX];
 static unsigned kept_count;
-static GameState g_was, g_now, g_aside;
+/* the world at its step before its newest and at its newest: two buffers whose roles turn at each step, so a step copies the
+   world once, into the older */
+static GameState g_steps[2], g_aside;
+static GameState *g_was = &g_steps[0], *g_now = &g_steps[1];
 static int have_was;            /* an update has ended, so "was" is a world */
 static int in_update;
 static int drawing;             /* a picture is drawing from "was" */
@@ -159,10 +163,27 @@ void between_rekeep(void *old, void *p, size_t bytes)
 
 /* the live state put aside and "was" put in its place (a picture may change what it draws from, as easing does: the
    "was" copies stay as the world's step left them, for the next picture) */
+/* two buffers' roles swapped (no copy): the world's, and a kept part's */
+static void swap_state(GameState **a, GameState **b)
+{
+    GameState *t = *a;
+
+    *a = *b;
+    *b = t;
+}
+
+static void swap_ptr(void **a, void **b)
+{
+    void *t = *a;
+
+    *a = *b;
+    *b = t;
+}
+
 static void enter_was(void)
 {
     memcpy(&g_aside, &g, sizeof g);
-    memcpy(&g, &g_was, sizeof g);
+    memcpy(&g, g_was, sizeof g);
     for (unsigned i = 0; i < kept_count; i++) {
         memcpy(kept[i].aside, kept[i].live, kept[i].bytes);
         memcpy(kept[i].live, kept[i].was, kept[i].bytes);
@@ -319,8 +340,13 @@ static void tracks_step(void)
 
         win_from = track_amount(win_at, win_steps, 0.0f);
         win_steps = no_steps ? 1 : gap < WINDOW_STEPS_MAX ? (unsigned)gap : WINDOW_STEPS_MAX;
-        memcpy(win_prev, win_was, sizeof *win_was);
-        memcpy(win_was, win_now, sizeof *win_now);
+        {   /* prev <- was <- now, by turning the three buffers' roles; the oldest takes the world */
+            GameState *oldest = win_prev;
+
+            win_prev = win_was;
+            win_was = win_now;
+            win_now = oldest;
+        }
         memcpy(win_now, &g, sizeof g);
         win_hash = h;
         win_at = updates;
@@ -419,7 +445,7 @@ float between_amount_set(float at)
 
 const GameState *between_now(void)
 {
-    return drawing ? &g_now : &g;
+    return drawing ? g_now : &g;
 }
 
 const void *between_now_of(const void *live)
@@ -529,6 +555,13 @@ const uint8_t *between_tiles_shadow(nshvc_tiles t, uint32_t *count)
     return s->data;
 }
 
+const uint16_t *between_map_shadow(nshvc_map m)
+{
+    Shadow *s = shadow_of(SH_MAP, m.id);
+
+    return s ? (const uint16_t *)(const void *)s->data : NULL;
+}
+
 static void shadow_map(uint32_t object, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint16_t *words)
 {
     Shadow *s = shadow_of(SH_MAP, object);
@@ -541,6 +574,30 @@ static void shadow_map(uint32_t object, uint32_t x, uint32_t y, uint32_t w, uint
     }
     for (uint32_t r = 0; r < h; r++)
         memcpy(s->data + 2u * ((size_t)(y + r) * s->w + x), words + (size_t)r * w, 2u * w);
+}
+
+/* the same for a write of entries: the shadow (and the snapshot) holds a map's cells as words */
+static void shadow_entries(uint32_t object, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const nshvc_map_entry *entries)
+{
+    Shadow *s = shadow_of(SH_MAP, object);
+
+    if (!s || runahead_ahead())
+        return;
+    for (uint32_t r = 0; r < h; r++) {
+        uint16_t words[64];
+
+        for (uint32_t i = 0; i < w; i += 64) {
+            uint32_t run = w - i < 64 ? w - i : 64;
+
+            for (uint32_t k = 0; k < run; k++) {
+                const nshvc_map_entry *e = &entries[(size_t)r * w + i + k];
+
+                words[k] = (uint16_t)((e->tile & 0x3FF) | (e->palette & 7) << 10 | (e->priority != 0) << 13 |
+                                      (e->hflip != 0) << 14 | (e->vflip != 0) << 15);
+            }
+            shadow_map(object, x + i, y + r, run, 1, words);
+        }
+    }
 }
 
 static void shadow_palette(uint32_t first, uint32_t count, const uint16_t *bgr15)
@@ -655,6 +712,7 @@ void between_map_write(nshvc_map m, uint32_t x, uint32_t y, uint32_t w, uint32_t
 {
     Held *k;
 
+    shadow_entries(m.id, x, y, w, h, entries);
     if (!in_update) {
         nshvc_map_write(m, x, y, w, h, entries);
         return;
@@ -742,7 +800,7 @@ static void steps_save(void)
     steps_saved.held_to_step = held_to_step;
     steps_saved.m7_matrix = m7_matrix;
     steps_saved.m7_scale = m7_scale;
-    memcpy(&g_was_saved, &g_was, sizeof g_was);
+    memcpy(&g_was_saved, g_was, sizeof g_was_saved);
     for (unsigned i = 0; i < kept_count; i++) {
         if (kept_was_saved_bytes[i] != kept[i].bytes) {
             kept_was_saved[i] = regrow(kept_was_saved[i], kept_was_saved_bytes[i], kept[i].bytes);
@@ -759,16 +817,20 @@ static void steps_restore(void)
     uint64_t sent = held_sent - steps_saved.held_sent;     /* writes the ahead step sent: the first `sent` of those held */
 
     if (world_at != steps_saved.world_at) {     /* the ahead step was a step of the world: its snapshots turned back */
-        memcpy(&g_now, &g_was, sizeof g_now);
-        memcpy(&g_was, &g_was_saved, sizeof g_was);
+        /* now <- was, was <- the saved: the two buffers' roles swapped, the saved copied into the older */
+        swap_state(&g_now, &g_was);
+        memcpy(g_was, &g_was_saved, sizeof g_was_saved);
         for (unsigned i = 0; i < kept_count; i++) {
-            memcpy(kept[i].now, kept[i].was, kept[i].bytes);
+            swap_ptr(&kept[i].now, &kept[i].was);
             memcpy(kept[i].was, kept_was_saved[i], kept[i].bytes);
         }
     }
     if (win_at != steps_saved.win_at && win_prev) {
-        memcpy(win_now, win_was, sizeof *win_now);
-        memcpy(win_was, win_prev, sizeof *win_was);
+        GameState *newest = win_now;    /* now <- was <- prev <- the saved, by turning the roles */
+
+        win_now = win_was;
+        win_was = win_prev;
+        win_prev = newest;
         memcpy(win_prev, &win_prev_saved, sizeof *win_prev);
     }
     updates = steps_saved.updates;
@@ -833,16 +895,9 @@ uint64_t between_saved_hash(uint64_t h, int parts)
     ptr_to_offset(&flat.draw_list[0][0], sizeof flat.draw_list / sizeof flat.draw_list[0][0]);
     for (unsigned i = 0; i < ACTOR_RECORDS; i++) {
         ptr_to_offset(&flat.actors[i].next, 1);
-        if (flat.actors[i].code)
-            flat.actors[i].code = (int (*)(struct Actor *))((uintptr_t)flat.actors[i].code - (uintptr_t)&g);
+        if (flat.actors[i].code)        /* its code by its id in the code table, not its address (the same in every build) */
+            flat.actors[i].code = (int (*)(struct Actor *))(uintptr_t)actor_code_id(flat.actors[i].code);
     }
-    /* g.line_data (the per-line tables) is left out: some of its bytes differ from run to run of one build with no runahead
-       (level 1-1's play p1-1, from update 9089: bytes 9 to 11, 26 and 27 of it; the cause is not found), so the hash could not
-       tell a leak from that (FRAMERATE.md 9.9) */
-    memset(flat.line_data, 0, sizeof flat.line_data);
-    for (unsigned i = 0; i < VRAM_QUEUE_SIZE; i++)
-        if (flat.vram_queue[i].from)
-            flat.vram_queue[i].from = (const uint8_t *)((uintptr_t)flat.vram_queue[i].from - (uintptr_t)&g);
     for (size_t i = 0; i < sizeof flat; i++)
         one = (one ^ p[i]) * 0x100000001b3ull;
     if (parts)
@@ -886,7 +941,7 @@ void between_update_begin(void)
     if (!started) {             /* init's world is the newest until the first update ends */
         started = 1;
         no_steps = getenv("ALADDIN_DEV_NO_STEPS") != NULL;
-        memcpy(&g_now, &g, sizeof g);
+        memcpy(g_now, &g, sizeof g);
         for (unsigned i = 0; i < kept_count; i++)
             memcpy(kept[i].now, kept[i].live, kept[i].bytes);
         tracks_start();
@@ -922,7 +977,6 @@ static void steps_log(int step)
     }
     {
         uint32_t m = 2166136261u;
-        uint32_t video_lines_target_hash(uint8_t target);
 
         for (int i = 0; i < 4; i++)
             m = (m ^ (uint16_t)g.m7_matrix[i]) * 16777619u;
@@ -930,7 +984,7 @@ static void steps_log(int step)
         m = (m ^ g.m7_centre_y) * 16777619u;
         fprintf(f, "%llu %u %u %u %08x %08x %d %zu %u %08x %08x\n", (unsigned long long)nshvc_updates(), (unsigned)g.level,
                 (unsigned)g.brightness, (unsigned)g.play_wait, video_lines_windows_hash(), h, step, held_count,
-                (unsigned)g.mode, m, video_lines_target_hash(LINE_FIXED));
+                (unsigned)g.mode, m, video_lines_colour_hash());
     }
 }
 
@@ -954,10 +1008,11 @@ void between_update_end(void)
 
         world_steps = play_turned && slow && gap <= slow ? (unsigned)gap : 1;
         world_at = updates;
-        memcpy(&g_was, &g_now, sizeof g);
-        memcpy(&g_now, &g, sizeof g);
+        /* was <- now, now <- the live world: the two buffers' roles swapped, the world copied into the older */
+        swap_state(&g_was, &g_now);
+        memcpy(g_now, &g, sizeof g);
         for (unsigned i = 0; i < kept_count; i++) {
-            memcpy(kept[i].was, kept[i].now, kept[i].bytes);
+            swap_ptr(&kept[i].was, &kept[i].now);
             memcpy(kept[i].now, kept[i].live, kept[i].bytes);
         }
         /* the engine's art is the world "was" names: the writes made up to the step before this one */
@@ -1047,10 +1102,10 @@ static Sample sample_at(float b)
     between_drawn = b;
     amount = track_amount(world_at, world_steps, b);
     drawing = 1;
-    s.px = between_ease_fx(g_was.actors[0].x, g_now.actors[0].x, 24, (int64_t)1 << 30);     /* 24 bits: his x wraps there, left of a level's start */
-    s.py = between_ease_fx(g_was.actors[0].y, g_now.actors[0].y, 32, (int64_t)1 << 30);
-    s.bx = between_ease_fx(g_was.bg_x[0], g_now.bg_x[0], 32, (int64_t)1 << 30);
-    s.by = between_ease_fx(g_was.bg_y[0], g_now.bg_y[0], 32, (int64_t)1 << 30);
+    s.px = between_ease_fx(g_was->actors[0].x, g_now->actors[0].x, 24, (int64_t)1 << 30);     /* 24 bits: his x wraps there, left of a level's start */
+    s.py = between_ease_fx(g_was->actors[0].y, g_now->actors[0].y, 32, (int64_t)1 << 30);
+    s.bx = between_ease_fx(g_was->bg_x[0], g_now->bg_x[0], 32, (int64_t)1 << 30);
+    s.by = between_ease_fx(g_was->bg_y[0], g_now->bg_y[0], 32, (int64_t)1 << 30);
     enter_was();
     s.bright = between_brightness();
     s.mode7 = g.mode == 7;
@@ -1315,8 +1370,8 @@ void between_rebase(void)
     held_count = 0;
     held_to_step = 0;
     hold_used = 0;
-    memcpy(&g_was, &g, sizeof g);
-    memcpy(&g_now, &g, sizeof g);
+    memcpy(g_was, &g, sizeof g);
+    memcpy(g_now, &g, sizeof g);
     for (unsigned i = 0; i < kept_count; i++) {
         memcpy(kept[i].was, kept[i].live, kept[i].bytes);
         memcpy(kept[i].now, kept[i].live, kept[i].bytes);

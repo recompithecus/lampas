@@ -33,8 +33,7 @@ TaskRun BootTask(Task *t)
     switch (*at) {
     case BOOT_START:
         DevStartApply();
-        g.text_upload_to = 0x5C00;
-        g.text_upload_bytes = 0x0800;
+        g.text_upload_bytes = 0x0800;     /* the original also sets where it goes ($03DF): the text map's start */
         *at = BOOT_WAITED;
         return task_wait(t, 1);
     case BOOT_WAITED:
@@ -53,7 +52,7 @@ TaskRun BootTask(Task *t)
         r = LogoScreen(t);
         if (r != TASK_GOES_ON)
             return r;
-        NmiEnable();
+        FrameWorkOn();
         *at = BOOT_TITLE;
         /* fall through */
     case BOOT_TITLE:

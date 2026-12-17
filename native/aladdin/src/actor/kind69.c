@@ -16,10 +16,7 @@
 #include "video/video.h"
 #include "video/video_tasks.h"
 
-/* its own bytes */
-#define STEPS OWN_40            /* steps of the wipe left; frames of a ride */
-#define HANDED OWN_42           /* set once the escort has its place (the wait routine: it rides the escort) */
-#define RADIUS OWN_45           /* the wipe's radius (ActorCircleWipeStep's +$45) */
+/* its own bytes: a->own.k69 (Kind69Own, kind_own.h), and the wipe's radius a->own.wipe.radius (ActorCircleWipeStep's) */
 
 #define WINDOW_SLOT 6           /* the window effect's task slot */
 
@@ -50,7 +47,7 @@ static void on_escort(Actor *a)
 static int ride(Actor *a, uint8_t anim, uint16_t next)
 {
     AnimStart(a, anim);
-    a->own.bytes[STEPS] = 0x20;
+    a->own.k69.steps = 0x20;
     a->resume = next;
     return 1;
 }
@@ -77,15 +74,15 @@ int Kind69Start(Actor *a)
     case ACTOR_START:
         a->flags |= 0x30;
         a->probes = k69_probes();
-        a->own.bytes[RADIUS] = 0;
+        a->own.wipe.radius = 0;
         a->facing = a->flip = 1;
-        a->own.bytes[HANDED] = 0;
+        a->own.k69.handed = 0;
         a->resume = WAIT_CUE;
         return 1;
     case WAIT_CUE:
         if (!g.scene_cue)
             return 1;
-        a->own.bytes[STEPS] = 0x20;
+        a->own.k69.steps = 0x20;
         g.sub_layers = 0x03;
         g.blend_use_sub = 1;
         g.blend_prevent = 0;
@@ -109,9 +106,9 @@ int Kind69Start(Actor *a)
         return 3;
     case WIPE:
         ActorCircleWipeStep(a);
-        if (--a->own.bytes[STEPS])
+        if (--a->own.k69.steps)
             return 3;
-        a->own.bytes[HANDED]++;
+        a->own.k69.handed++;
         a->flags = (uint8_t)((a->flags & 0xCF) | 0x10);
         g.line_effects_on = 0;
         g.sub_layers = 0;
@@ -138,13 +135,13 @@ int Kind69Start(Actor *a)
     case RIDE_FIRST:
         AnimStep(a);
         on_escort(a);
-        if (--a->own.bytes[STEPS])
+        if (--a->own.k69.steps)
             return 1;
         return ride(a, 0x03, RIDE_SECOND);
     case RIDE_SECOND:
         AnimStep(a);
         on_escort(a);
-        if (--a->own.bytes[STEPS])
+        if (--a->own.k69.steps)
             return 1;
         g.scene_cue_first++;
         return ActorEndPlaced(a);
@@ -163,7 +160,7 @@ int Kind69Start(Actor *a)
 int Kind69Wait(Actor *a)
 {
     AnimStep(a);
-    if (!a->own.bytes[HANDED])
+    if (!a->own.k69.handed)
         return ACTOR_GOES_ON;
     on_escort(a);
     escort()->anim_flags &= 0xF7;

@@ -12,18 +12,8 @@
 #include "player/player.h"
 #include "video/view.h"
 
-/* its own bytes ($11 too: its health, own.bytes[OWN_11]) */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t steps;              /* +$40: frames left of a move */
-    uint8_t unused_41;          /* +$41 */
-    uint8_t touch;              /* +$42: its wait: 0 touching it hurts Aladdin; positive, he stomps it or is hurt; negative, nothing */
-    uint8_t mode;               /* +$43: its wait: 0 in play; 1 still; 2 up, posed by its vertical speed's sign */
-    uint8_t faces;              /* +$44: its wait: nonzero, it turns to face Aladdin */
-} K57Own;
-
-static inline K57Own *k57(Actor *a) { return (K57Own *)a->own.bytes; }
-static inline uint8_t *k57_health(Actor *a) { return &a->own.bytes[OWN_11]; }   /* +$11: stomps left */
+/* its own bytes: own.k57 (kind_own.h); its stomps left are own.head.health (+$11) */
+static inline Kind57Own *k57(Actor *a) { return &a->own.k57; }
 
 enum {
     WAIT_PLAYER = ACTOR_RESUME_OWN, /* until Aladdin is right of x $0528 */
@@ -104,7 +94,7 @@ static int hurt_start(Actor *a)
  */
 int Kind57Start(Actor *a)
 {
-    K57Own *k = k57(a);
+    Kind57Own *k = k57(a);
     uint16_t px;
     int r;
 
@@ -113,7 +103,7 @@ int Kind57Start(Actor *a)
         a->anim_flags |= 0x02;
         a->flags |= 0x90;
         a->redraw = 0xFF;
-        *k57_health(a) = 4;
+        a->own.head.health = 4;
         a->probes = k57_probes();
         a->own_pictures = k57_own_pictures();
         a->facing = 0;
@@ -198,7 +188,7 @@ int Kind57Start(Actor *a)
      * frame, then set); in play, and on hurt (Kind57Hurt).
      */
     case ACTOR_START_SECOND:
-        if (!*k57_health(a)) {
+        if (!a->own.head.health) {
             g.scene_cue_first++;
             a->resume = KNOCKED;
             return ActorKnockedAway(a, 0x09, 0x45, 0x03);
@@ -275,7 +265,7 @@ int Kind57Start(Actor *a)
  */
 int Kind57Wait(Actor *a)
 {
-    K57Own *k = k57(a);
+    Kind57Own *k = k57(a);
     uint8_t pose;
 
     g.scripted_cue = pixels(g.actors[1].x) >= pixels(a->x);

@@ -25,23 +25,15 @@
 #include "audio/sound.h"
 #include "data/player_tables.h"
 #include "map/map.h"
+#include "system/system.h"
 
 #define PLAYER_RETURNED 0       /* a test returned to its caller: his code goes on there */
 
-/* ---- his record's own bytes (actor_own.h's OwnPlace) ---- */
-
-#define POSE_FRAMES(a) ((a)->own.bytes[OWN_40])     /* +$40: frames left of a pose; the jump's pose step */
-#define POSE_TIMER(a) ((a)->own.bytes[OWN_41])      /* +$41: frames left of a timed pose step */
-#define TOP_Y_LOW(a) ((a)->own.bytes[OWN_42])       /* +$42-$43: his y pixels as the jump's rise ended */
-#define TOP_Y_HIGH(a) ((a)->own.bytes[OWN_43])
-#define LAND_FRAMES(a) ((a)->own.bytes[OWN_47])     /* +$47: frames left of a landing's pose */
-#define WAIT_FRAMES(a) ((a)->own.bytes[OWN_4A])     /* +$4A: frames left of the walk in or the standing throw */
+/* ---- his record's own bytes: a->own.player (PlayerOwn, kind_own.h) ---- */
 
 /* $1427, a byte: video/ keeps it as the low byte of a word (g.player_no_actor_landing) */
 static inline uint8_t no_actor_landing(void) { return (uint8_t)g.player_no_actor_landing; }
 static inline void no_actor_landing_set(uint8_t v) { g.player_no_actor_landing = (uint16_t)((g.player_no_actor_landing & 0xFF00) | v); }
-
-static inline uint16_t top_y(Actor *a) { return (uint16_t)(TOP_Y_LOW(a) | TOP_Y_HIGH(a) << 8); }
 
 /* ---- 24-bit motion ---- */
 
@@ -56,9 +48,14 @@ static inline void set_y_pixels(Actor *a, uint16_t px) { a->y = with_pixels(a->y
 
 /* ---- the pad (system/'s g.pad1_held, g.action_*) ---- */
 
-#define PAD_UP 0x08             /* in pad 1's high byte */
-#define PAD_DOWN 0x04
-static inline uint8_t pad_dirs(void) { return (uint8_t)(g.pad1_held >> 8); }
+static inline bool up_held(void) { return (g.pad1_held & PAD_UP) != 0; }
+static inline bool down_held(void) { return (g.pad1_held & PAD_DOWN) != 0; }
+/* the directions held, as the index the direction tables take: Right 1, Left 2, Down 4, Up 8 */
+static inline unsigned directions_held(void)
+{
+    return (g.pad1_held & PAD_RIGHT ? 1u : 0u) | (g.pad1_held & PAD_LEFT ? 2u : 0u) | (g.pad1_held & PAD_DOWN ? 4u : 0u) |
+           (g.pad1_held & PAD_UP ? 8u : 0u);
+}
 static inline bool jump_held(void) { return g.action_held[0] != 0; }
 static inline bool dash_held(void) { return g.action_held[1] != 0; }
 static inline bool hover_held(void) { return g.action_held[3] != 0; }

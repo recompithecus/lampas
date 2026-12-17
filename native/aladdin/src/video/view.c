@@ -66,11 +66,17 @@ static long even_near(double v)
 static void shown_size(int32_t *w, int32_t *h, double *aspect)
 {
     nshvc_display d = nshvc_display_info();
-    const char *fake = getenv("ALADDIN_VIEW_WINDOW");      /* a developer's setting: WxH, the window's pixels as the rule reads them */
-    long fw, fh;
+    static int fake_known, fake;                            /* ALADDIN_VIEW_WINDOW=WxH: a developer's setting, the window's pixels */
+    static long fw, fh;                                     /* as the rule reads them; read once (this runs every update) */
     double a;
 
-    if (fake && sscanf(fake, "%ldx%ld", &fw, &fh) == 2) {
+    if (!fake_known) {
+        const char *e = getenv("ALADDIN_VIEW_WINDOW");
+
+        fake_known = 1;
+        fake = e && sscanf(e, "%ldx%ld", &fw, &fh) == 2;
+    }
+    if (fake) {
         d.width = (int32_t)fw;
         d.height = (int32_t)fh;
     }
@@ -92,6 +98,7 @@ static void shown_size(int32_t *w, int32_t *h, double *aspect)
 
 static int set(int32_t w, int32_t h, int square)
 {
+    static int dev_view = -1;                               /* ALADDIN_DEV_VIEW, read once */
     int changed = w != view.w || h != view.h;
 
     view.w = w;
@@ -99,7 +106,9 @@ static int set(int32_t w, int32_t h, int square)
     view.dx = (w - VIEW_ORIGINAL_W) / 2;
     view.dy = (h - VIEW_ORIGINAL_H) / 2;
     view.square = square;
-    if (changed && getenv("ALADDIN_DEV_VIEW")) {         /* a developer's line: the window and the view chosen from it */
+    if (dev_view < 0)
+        dev_view = getenv("ALADDIN_DEV_VIEW") != NULL;
+    if (changed && dev_view) {         /* a developer's line: the window and the view chosen from it */
         nshvc_display d = nshvc_display_info();
 
         fprintf(stderr, "view %d x %d (window %d x %d)\n", (int)w, (int)h, (int)d.width, (int)d.height);

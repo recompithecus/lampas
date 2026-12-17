@@ -8,31 +8,14 @@
 #include "data/kinds_c_tables.h"
 #include "video/view.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_42];
-    uint8_t out;                /* +$42: its throws still flying (spawn_throw counts them) */
-    uint8_t hit;                /* +$43: nonzero while it shows being hit: no shot test then */
-    uint8_t aim;                /* +$44: how far below it he is: 2 near, 1 farther, 0 farthest */
-    uint8_t unused45;
-    uint8_t out_hit;            /* +$46: its throws flying as a shot found it (shot_hit_face) */
-    uint8_t gone;               /* +$47: counted up each frame it is out of range, and when knocked */
-    uint8_t shot_x[2];          /* +$48-$49: where the shot that hit it was (pixels): its pair starts there */
-    uint8_t unused4c[OWN_4A - OWN_4C];
-    uint8_t shot_y[2];          /* +$4A-$4B */
-} Kind63Own;
-
-_Static_assert(sizeof(Kind63Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind63Own *own(Actor *a) { return (Kind63Own *)a->own.bytes; }
-
-static uint16_t word(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
-static void set_word(uint8_t *b, uint16_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); }
+/* its own bytes (kind_own.h's Kind63Own) */
+static Kind63Own *own(Actor *a) { return &a->own.k63; }
 
 /*
  * @routine 84:8145 ActorSpawnA2
  * WHAT IT DOES: Starts a child of kind $A2 (a throw) at spawn point $82,
- * telling it its parent (its +$4C word: the spawner's index in g.actors)
+ * telling it its parent (its +$4C word, own.ka2.sender: the
+ * spawner's index in g.actors)
  * and its +$07: the spawner's +$07 less 3 plus `add` when that +$07 is 3
  * or more, else the spawner's aim (+$44); the spawner's +$42 counts it.
  * Kind $63 is its only caller.
@@ -47,8 +30,7 @@ static void spawn_throw(Actor *a, uint8_t add)
     if (!c)
         return;
     c->spawn_byte = a->spawn_byte >= 3 ? (uint8_t)(a->spawn_byte - 3 + add) : own(a)->aim;
-    c->own.bytes[OWN_4C] = (uint8_t)me;
-    c->own.bytes[OWN_4D] = (uint8_t)(me >> 8);
+    c->own.ka2.sender = me;
     own(a)->out++;
 }
 
@@ -72,8 +54,8 @@ static void spawn_pair(Actor *a)
         if (!c)
             break;
         c->spawn_byte = which;
-        c->x = with_pixels(c->x, word(own(a)->shot_x));
-        c->y = with_pixels(c->y, word(own(a)->shot_y));
+        c->x = with_pixels(c->x, own(a)->shot_x);
+        c->y = with_pixels(c->y, own(a)->shot_y);
     }
     own(a)->hit = 0;
 }
@@ -97,8 +79,8 @@ static void shot_hit_face(Actor *a)
     own(a)->out_hit = own(a)->out;
     if (!own(a)->out)
         ActorStateSet8C(shot);
-    set_word(own(a)->shot_x, pixels(shot->x));
-    set_word(own(a)->shot_y, pixels(shot->y));
+    own(a)->shot_x = pixels(shot->x);
+    own(a)->shot_y = pixels(shot->y);
 }
 
 enum {
@@ -190,7 +172,7 @@ static int start(Actor *a)
     own(a)->out = 0;
     own(a)->hit = 0;
     own(a)->gone = 0;
-    a->own.bytes[OWN_11] = 1;
+    a->own.head.health = 1;
     a->facing = 0;
     a->flip = 0;
     return watch(a);

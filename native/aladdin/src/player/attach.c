@@ -46,8 +46,8 @@ int PlayerLandOnActor(const Actor *a, uint16_t box)
 void PlayerMoveWithActor(Actor *a)
 {
     Actor *p = &g.actors[0];
-    uint16_t kept_x = (uint16_t)(a->own.bytes[OWN_4C] | a->own.bytes[OWN_4D] << 8);
-    uint16_t kept_y = (uint16_t)(a->own.bytes[OWN_4E] | a->own.bytes[OWN_4F] << 8);
+    uint16_t kept_x = a->own.spot.kept.x;
+    uint16_t kept_y = a->own.spot.kept.y;
 
     set_y_pixels(p, (uint16_t)(y_pixels(p) + (uint16_t)(y_pixels(a) - kept_y)));
     set_x_pixels(p, (uint16_t)(x_pixels(p) + (uint16_t)(x_pixels(a) - kept_x)));

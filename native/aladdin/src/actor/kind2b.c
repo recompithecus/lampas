@@ -10,46 +10,9 @@
 #include "map/map.h"
 #include "system/system.h"
 
-/* its own bytes, as the walker keeps them */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t dir;                /* +$40: its direction along its surface, 0 or 1 */
-    uint8_t leg[2];             /* +$41-$42: steps left of its leg */
-    uint8_t leg2[2];            /* +$43-$44: twice its leg */
-    uint8_t leg_kept[2];        /* +$45-$46: its leg, for the floor after a drop */
-    uint8_t surface;            /* +$47: 0 ceiling, 1 floor, 2-3 walls ($07 bits 0-2 / 2) */
-    uint8_t from_x[2];          /* +$48-$49: the x its range across is judged from */
-    uint8_t range[2];           /* +$4C-$4D: its range across */
-    uint8_t stays;              /* +$4E: nonzero: never ended out of range */
-    uint8_t unused4f;
-    uint8_t range2[2];          /* +$4A-$4B: twice its range */
-} Kind2BOwn;
+static Kind2BOwn *own(Actor *a) { return &a->own.k2b; }
+static Kind2BFallerOwn *faller(Actor *a) { return &a->own.k2b_faller; }
 
-/* the same bytes as the faller (+$07 bit 4) keeps them */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of its way */
-    uint8_t way_frames;         /* +$41: frames of each way */
-    uint8_t kept_x[2];          /* +$42-$43: its x before a step by its partner */
-    uint8_t kept_y[2];          /* +$44-$45: its y */
-    uint8_t shakes;             /* +$46 */
-    uint8_t surface;            /* +$47 */
-    uint8_t unused48;
-    uint8_t partner_low;        /* +$49: its partner's index in g.actors (low byte; its maker sets it) */
-    uint8_t unused4c[OWN_4E - OWN_4C];
-    uint8_t stays;              /* +$4E */
-    uint8_t unused4f;
-    uint8_t partner_high;       /* +$4A */
-    uint8_t landed;             /* +$4B: set by its partner: its fall or jump is over (its wait clears it) */
-} Kind2BFallerOwn;
-
-_Static_assert(sizeof(Kind2BOwn) <= OWN_BYTES && sizeof(Kind2BFallerOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind2BOwn *own(Actor *a) { return (Kind2BOwn *)a->own.bytes; }
-static Kind2BFallerOwn *faller(Actor *a) { return (Kind2BFallerOwn *)a->own.bytes; }
-
-static uint16_t word(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
-static void set_word(uint8_t *b, uint16_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); }
 
 enum {
     TURNED = ACTOR_RESUME_OWN,  /* after its turn's 20 frames */
@@ -94,7 +57,7 @@ static int turn(Actor *a)
 {
     Kind2BOwn *o = own(a);
 
-    set_word(o->leg, (uint16_t)(word(o->leg2) - word(o->leg)));
+    o->leg = (uint16_t)(o->leg2 - o->leg);
     a->flip = k2b_flip(way(a));
     AnimStart(a, k2b_turn_anim(way(a)));
     a->resume = TURNED;
@@ -123,7 +86,7 @@ static int test_player(Actor *a)
 {
     Kind2BOwn *o = own(a);
 
-    if ((uint16_t)(word(o->from_x) + word(o->range) - pixels(g.actors[0].x)) >= word(o->range2))
+    if ((uint16_t)(o->from_x + o->range - pixels(g.actors[0].x)) >= o->range2)
         return step(a);
     if (o->surface == 1) {
         if (!ActorNearPlayerY(a, 0x02) || ActorSideOfPlayer(a) == o->dir)
@@ -147,8 +110,8 @@ static int walk(Actor *a)
 
     if (ActorNearPlayer(a, 0x04))
         return 1;
-    set_word(o->leg, (uint16_t)(word(o->leg) - 1));
-    if (!word(o->leg))
+    o->leg = (uint16_t)(o->leg - 1);
+    if (!o->leg)
         return turn(a);
     if (tile_ahead(a, 0) == 0x70)
         return turn(a);
@@ -166,8 +129,8 @@ static int dropped(Actor *a)
     Kind2BOwn *o = own(a);
 
     o->surface = 1;
-    set_word(o->leg, o->leg_kept[0]);
-    set_word(o->from_x, pixels(a->x));
+    o->leg = (uint8_t)o->leg_kept;      /* its low byte alone, as the original's */
+    o->from_x = pixels(a->x);
     o->dir = a->flip = ActorSideOfPlayer(a);
     AnimStart(a, 0);
     a->resume = DROPPED;
@@ -210,22 +173,22 @@ static int by_partner_frame(Actor *a)
     Actor *p = partner(a);
     uint16_t x = pixels(a->x), y = pixels(a->y);
 
-    if (p->own.bytes[OWN_16])
+    if (p->own.k2b_partner.ending)
         return ActorEndPlaced(a);
-    if (p->own.bytes[OWN_13] == 3) {
+    if (p->own.k2b_partner.phase == 3) {
         a->speed_y = -0x400;
         a->accel_y = 0x40;
         a->resume = JUMP;
         return 1;
     }
-    set_word(o->kept_x, x);
-    set_word(o->kept_y, y);
+    o->kept_x = x;
+    o->kept_y = y;
     ActorMoveX(a);
     if (past_partner(a)) {
         /* back; facing left (nonzero) the original's ADC #4 runs with the
            compare's carry set: 5 */
-        a->x = with_pixels(a->x, (uint16_t)(word(o->kept_x) + (a->facing ? 5 : 0)));
-        a->y = with_pixels(a->y, word(o->kept_y));
+        a->x = with_pixels(a->x, (uint16_t)(o->kept_x + (a->facing ? 5 : 0)));
+        a->y = with_pixels(a->y, o->kept_y);
         a->flip = a->facing;
         a->facing ^= 1;
     }
@@ -324,16 +287,14 @@ static int start(Actor *a)
     AnimStart(a, 2);
     o->dir = (int8_t)RandomNext() >= 0 ? 1 : 0;
     a->probes = k2b_probes();
-    set_word(o->from_x, pixels(a->x));
+    o->from_x = pixels(a->x);
     o->surface = (uint8_t)((a->spawn_byte & 0x07) >> 1);
     n = (uint8_t)(a->spawn_byte & 0x03);
-    set_word(o->leg, k2b_leg(n));
-    set_word(o->leg_kept, k2b_leg(n));
-    set_word(o->leg2, (uint16_t)(k2b_leg(n) * 2));
-    o->range[0] = k2b_range(n);
-    o->range2[0] = (uint8_t)(k2b_range(n) << 1);
-    o->range[1] = 0;
-    o->range2[1] = 0;
+    o->leg = k2b_leg(n);
+    o->leg_kept = k2b_leg(n);
+    o->leg2 = (uint16_t)(k2b_leg(n) * 2);
+    o->range = k2b_range(n);
+    o->range2 = (uint8_t)(k2b_range(n) << 1);   /* a byte's shift: its high byte 0, as the original's */
     return turn(a);
 }
 

@@ -14,7 +14,6 @@
 #include "video/level_maps.h"
 #include "video/view.h"
 
-#define BAND_SPEEDS 0x500       /* $7E:F900 in g.line_data: the bands' speeds, 4 bytes apart (the low word) */
 #define BANDS_FAST_FROM 0x0680  /* the view's x from which the bands speed up */
 #define GREY_FROM 0x0E00        /* the player's x from which the screen greys */
 #define RED_OUT_FROM 0x1A00     /* the view's x from which level 7's red goes */
@@ -25,17 +24,6 @@
 #define CLIMB_LEVEL_TWIN 0x19   /* level $0A's twin, whose colours stay */
 
 static uint16_t view_x(void) { return (uint16_t)(g.layers[0].scroll_x >> 8); }
-
-static void band_speed_set(unsigned band, uint16_t v)
-{
-    g.line_data[BAND_SPEEDS + 4 * band] = (uint8_t)v;
-    g.line_data[BAND_SPEEDS + 4 * band + 1] = (uint8_t)(v >> 8);
-}
-
-static uint16_t band_speed(unsigned band)
-{
-    return (uint16_t)(g.line_data[BAND_SPEEDS + 4 * band] | g.line_data[BAND_SPEEDS + 4 * band + 1] << 8);
-}
 
 /* the sprites' window use nibble 0 and the colour's 8 (the original's
    window-for-sprites shadow $80): colour maths everywhere */
@@ -63,7 +51,7 @@ TaskRun BandsSpeedUpTask(Task *t)
     switch (*at) {
     case BANDS_START:
         for (band = 0; band < BANDS; band++)
-            band_speed_set(band, band_start_speed(band));
+            g.band_speed[band] = band_start_speed(band);
         *at = BANDS_WAIT_VIEW;
         return task_wait(t, 1);
     case BANDS_WAIT_VIEW:
@@ -73,9 +61,9 @@ TaskRun BandsSpeedUpTask(Task *t)
         /* fall through */
     case BANDS_FAST:
         for (band = 0; band < BANDS; band++) {
-            uint16_t v = (uint16_t)(band_speed(band) + band_speed_step(band)), most = band_most_speed(band);
+            uint16_t v = (uint16_t)(g.band_speed[band] + band_speed_step(band)), most = band_most_speed(band);
 
-            band_speed_set(band, v >= most ? most : v);
+            g.band_speed[band] = v >= most ? most : v;
         }
         return task_wait(t, 1);
     }

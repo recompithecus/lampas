@@ -132,7 +132,14 @@ void DevMapDump(uint64_t u)
  */
 void DevDump(uint64_t u)
 {
-    const char *patch = getenv("ALADDIN_DEV_PATCH");   /* U:OFFSET:SIZE:FILE: at update U that part of the state from a dump */
+    static int read_env;                /* the settings below, read once: this runs every update */
+    static const char *patch, *own_set;
+
+    if (!read_env) {
+        read_env = 1;
+        patch = getenv("ALADDIN_DEV_PATCH");    /* U:OFFSET:SIZE:FILE: at update U that part of the state from a dump */
+        own_set = getenv("ALADDIN_DEV_OWN");
+    }
     unsigned pu, po, ps;
     char pf[512];
 
@@ -146,15 +153,14 @@ void DevDump(uint64_t u)
     }
     /* ALADDIN_DEV_OWN=U:KIND:INDEX:VALUE: at update U every live record of that kind (hex) has its own byte INDEX set to
        VALUE (kind $98 keeps its hits left at index 1), whatever the layout of the state */
-    const char *own_set = getenv("ALADDIN_DEV_OWN");
     unsigned ou, ok, oi, ov;
 
-    if (own_set && sscanf(own_set, "%u:%x:%u:%u", &ou, &ok, &oi, &ov) == 4 && u == ou && oi < OWN_BYTES) {
+    if (own_set && sscanf(own_set, "%u:%x:%u:%u", &ou, &ok, &oi, &ov) == 4 && u == ou && oi < sizeof g.actors[0].own) {
         unsigned i;
 
         for (i = 1; i < ACTOR_RECORDS; i++)
             if (g.actors[i].state && g.actors[i].kind == ok) {
-                g.actors[i].own.bytes[oi] = (uint8_t)ov;
+                actor_own_raw(&g.actors[i])[oi] = (uint8_t)ov;
                 fprintf(stderr, "set record %u kind %02X own byte %u to %u at update %u\n", i, ok, oi, ov, ou);
             }
     }
@@ -269,7 +275,7 @@ static double boss_hits(void)
 
     for (i = 1; i < ACTOR_RECORDS; i++)
         if (g.actors[i].state && g.actors[i].kind == 0x98)
-            return (double)g.actors[i].own.bytes[OWN_11];
+            return (double)g.actors[i].own.head.health;
     return 0;
 }
 
@@ -475,7 +481,7 @@ static double ge_open_figure_near(void)
     double best = 0, d, dx, dy;
 
     for (i = 1; i < ACTOR_RECORDS; i++) {
-        if (!g.actors[i].state || g.actors[i].kind != 0x27 || !g.actors[i].own.bytes[OWN_42])
+        if (!g.actors[i].state || g.actors[i].kind != 0x27 || !g.actors[i].own.k27.open)
             continue;
         dx = (double)((int)(g.actors[0].x >> 8) - (int)(g.actors[i].x >> 8));
         dy = (double)((int)(g.actors[0].y >> 8) - (int)(g.actors[i].y >> 8));
@@ -495,9 +501,9 @@ static double ge_prog(void)
 
         for (i = 1; i < ACTOR_RECORDS; i++)
             if (g.actors[i].state && g.actors[i].kind == 0x98)
-                return 10000.0 - 1000.0 * (g.actors[i].own.bytes[OWN_11] ? g.actors[i].own.bytes[OWN_11] : 6) + ge_health_weight * g.health;     /* the boss is there: its hits left (6 until it sets them) */
+                return 10000.0 - 1000.0 * (g.actors[i].own.head.health ? g.actors[i].own.head.health : 6) + ge_health_weight * g.health;     /* the boss is there: its hits left (6 until it sets them) */
             else if (g.actors[i].state && g.actors[i].kind == 0x73) {      /* the last form's head: health 7 down to below 0 */
-                int h = (int8_t)g.actors[i].own.bytes[OWN_11];
+                int h = g.actors[i].own.chain.health;
 
                 return 10000.0 - 1000.0 * (h == 0 ? 8 : h + 1) + ge_health_weight * g.health;
             }
@@ -507,7 +513,7 @@ static double ge_prog(void)
 
         for (i = 1; i < ACTOR_RECORDS; i++)
             if (g.actors[i].state && g.actors[i].kind == 0x5C)     /* level 8's Genie head: the path point it has reached */
-                return 1000.0 * g.actors[i].own.bytes[OWN_4A] + (double)(g.actors[0].x >> 8) + ge_health_weight * g.health
+                return 1000.0 * g.actors[i].own.k5c.at + (double)(g.actors[0].x >> 8) + ge_health_weight * g.health
                        - ((g.actors[0].y >> 8) > 260 ? 20.0 * (double)((g.actors[0].y >> 8) - 260) : 0.0);     /* falling is no progress */
     }
     return (way_n ? way_score() : g.level_spot_count ? -exit_distance() : (double)(g.actors[0].x >> 8)) + ge_health_weight * g.health + ge_figures_weight * (g.figures_touched + ge_open_figure_near());

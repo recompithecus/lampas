@@ -9,28 +9,7 @@
 #include "actor/kinds_c.h"
 #include "data/kinds_c_tables.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: the watch's frames left; a copy: frames left of its pose */
-    uint8_t arc;                /* +$41: the throw's arc (the copy's +$07, bit 7 set); a copy: its pose */
-    uint8_t arc_high;           /* +$42: the arc's high byte (always 0: he is 16 or more away) */
-    uint8_t pose;               /* +$43: the throw's pose: 4 level, 3 Aladdin above */
-    uint8_t unused44;
-    uint8_t count;              /* +$45: the throw's frames left */
-    uint8_t unused46;
-    uint8_t first;              /* +$47: the throw's frames, by +$07 */
-    uint8_t leaves;             /* +$48: the frame left of the throw its copy leaves at */
-    uint8_t again;              /* +$49: set once a +$07 = 2 thrower has thrown twice */
-    uint8_t unused4c[OWN_4F - OWN_4C];
-    uint8_t copy;               /* +$4F: 0 a thrower, 1 a thrown copy (or a thrower hit once) */
-    uint8_t stun_frames;        /* +$4A: stunned: frames left */
-} Kind2DOwn;
-
-_Static_assert(sizeof(Kind2DOwn) <= OWN_BYTES, "a view fits the own bytes");
-_Static_assert(offsetof(Kind2DOwn, copy) == OWN_4F && offsetof(Kind2DOwn, stun_frames) == OWN_4A, "the view follows OwnPlace");
-
-static Kind2DOwn *own(Actor *a) { return (Kind2DOwn *)a->own.bytes; }
+static Kind2DOwn *own(Actor *a) { return &a->own.k2d; }
 
 static uint16_t player_x(void) { return pixels(g.actors[0].x); }
 static uint16_t player_y(void) { return pixels(g.actors[0].y); }

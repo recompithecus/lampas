@@ -1,30 +1,29 @@
 /*
- * display.c: switching the NMI's work and the screen. The original set the
- * interrupt's enable and the screen's blank and brightness in the PPU and
- * kept copies of them; here they are the fields the loop and draw read.
+ * display.c: switching the per-frame work and the screen: the fields the
+ * loop and draw read.
  */
 #include "system/state.h"
 #include "system/system.h"
 
 /*
- * @routine 81:969F NmiEnable
- * WHAT IT DOES: Turns the vertical-blank interrupt on: from the next update
- * the NMI's work (system/nmi.c) runs again.
+ * @routine 81:969F FrameWorkOn
+ * WHAT IT DOES: Turns the per-frame work on: from the next update the
+ * frame's tick and picture (system/nmi.c) run again.
  */
-void NmiEnable(void)
+void FrameWorkOn(void)
 {
-    g.nmi_on = 1;
+    g.frame_work_on = 1;
 }
 
 /*
- * @routine 81:96A8 NmiDisable
- * WHAT IT DOES: Turns the vertical-blank interrupt off while a screen is
- * set up. No task waits while it is off (it would wait for ever in the
- * original), so no update starts with it off on the boot path.
+ * @routine 81:96A8 FrameWorkOff
+ * WHAT IT DOES: Turns the per-frame work off while a screen is set up. No
+ * task waits while it is off (it would wait for ever), so no update starts
+ * with it off on the boot path.
  */
-void NmiDisable(void)
+void FrameWorkOff(void)
 {
-    g.nmi_on = 0;
+    g.frame_work_on = 0;
 }
 
 /*

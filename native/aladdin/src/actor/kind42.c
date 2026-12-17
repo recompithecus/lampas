@@ -10,14 +10,8 @@
 #include "map/map.h"
 #include "video/view.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t carrier;            /* +$40: its guard, as its index in g.actors (written by the guard) */
-    uint8_t left;               /* +$41: frames left of its breaking */
-} K42Own;
-
-static inline K42Own *k42(Actor *a) { return (K42Own *)a->own.bytes; }
+/* its own bytes (own.k42); its guard's signal is the guard's own.k20.signal */
+static inline Kind42Own *k42(Actor *a) { return &a->own.k42; }
 
 enum {
     CARRIED = ACTOR_RESUME_OWN, /* each frame on its guard */
@@ -69,8 +63,8 @@ static void Kind42PastPlayer(Actor *a)
     if (a->facing == 0 ? view_add(px, PASSED) >= view_pos(x) : view_add(px, -PASSED) < view_pos(x))
         return;
     guard = guard_of(a);
-    if (!guard->own.bytes[OWN_4F])
-        guard->own.bytes[OWN_4F] = 2;
+    if (!guard->own.k20.signal)
+        guard->own.k20.signal = 2;
 }
 
 /*
@@ -217,8 +211,8 @@ int Kind42Wait(Actor *a)
     case 2:
         if (!g.player_hurt_time) {
             guard = guard_of(a);
-            if (!guard->own.bytes[OWN_4F])
-                guard->own.bytes[OWN_4F] = 1;
+            if (!guard->own.k20.signal)
+                guard->own.k20.signal = 1;
         }
         break;
     default:

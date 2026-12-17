@@ -55,7 +55,7 @@ static bool stomp_or_hurt(Actor *a, const TestBoxTouch *t, uint16_t margin)
     PlayerStandOnActor(a, t);
     a->flags &= 0x7F;
     a->state = STOMPED;
-    a->own.bytes[OWN_11]--;
+    a->own.head.health--;
     ActorSpawnKind11AtPlayer();
     return false;
 }
@@ -96,7 +96,7 @@ bool ActorStompOrHurt16(Actor *a)
  * WHAT IT DOES: When Aladdin touches the actor: from the side or below he
  * is hurt; coming down on it from above (and able to land: landing not
  * barred, in the air, not rising, not hurt) he stands on it and it is
- * stomped: where its code was is kept (OWN_35), it can no longer
+ * stomped: where its code was is kept (own.head.stomped_at), it can no longer
  * be hit, state $8C, one hit less, sound $0F.
  * Also 83:835E ActorStompedByPlayerLong, for callers in other banks.
  */
@@ -113,12 +113,11 @@ void ActorStompedByPlayer(Actor *a)
     if ((g.player_no_landing & 0x80) || !g.player_in_air || rising() || g.player_hurt_count)
         return;
     PlayerStandOnActor(a, &t);
-    a->own.bytes[OWN_35] = (uint8_t)a->resume;
-    a->own.bytes[OWN_36] = (uint8_t)(a->resume >> 8);
+    a->own.head.stomped_at = a->resume;
     a->flags &= 0x7F;
     a->anim_flags |= 0x80;
     a->state = STOMPED;
-    a->own.bytes[OWN_11]--;
+    a->own.head.health--;
     SoundQueueAdd(STOMP_SOUND);
 }
 

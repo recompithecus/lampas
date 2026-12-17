@@ -2,19 +2,19 @@
  *
  * Mac: an app bundle
  *   Aladdin.app/Contents/MacOS/Aladdin                 the game
- *              /Contents/Resources/cart.dat            the cartridge's data (aladdin.c)
+ *              /Contents/Resources/game.dat            the game's data (aladdin.c)
  *              /Contents/Resources/level_pictures.dat  the level select's pictures
  *              /Contents/Resources/AppIcon.icns        its icon
  * Windows: a folder
- *   Aladdin\Aladdin.exe (its icon built in), cart.dat, level_pictures.dat
+ *   Aladdin\Aladdin.exe (its icon built in), game.dat, level_pictures.dat
  * Linux: a folder
  *   Aladdin/Aladdin             the game
- *          /cart.dat, level_pictures.dat
+ *          /game.dat, level_pictures.dat
  *          /icon.png, icon.argb  its icon: the desktop file's, the window's
  *          /Aladdin.desktop      a launcher for the folder as built (copy it to
  *                                ~/.local/share/applications to list the game)
  *
- * level_pictures.dat is made by the build's own game from cart.dat, run once
+ * level_pictures.dat is made by the build's own game from game.dat, run once
  * without a window (ALADDIN_MAKE_PICTURES, as native/aladdin/tools/
  * make_pictures.sh runs it), with its save folder pointed at a scratch folder
  * in the staged build, so the player's saves are never touched.
@@ -272,12 +272,12 @@ static int data(ctx *c)
         return 0;
     }
     say(c, 0.2, "Taking the game's data from the ROM");
-    img = rb_cart(rom, &n, c->err, c->errlen);
+    img = rb_game_data(rom, &n, c->err, c->errlen);
     free(rom);
     if (!img)
         return 0;
     say(c, 0.3, "Writing the game's data");
-    rb_join(path, sizeof path, c->res, "cart.dat");
+    rb_join(path, sizeof path, c->res, "game.dat");
     ok = rb_write_file(path, img, n);
     free(img);
     if (!ok)
@@ -308,7 +308,7 @@ static int pictures_valid(const uint8_t *d, size_t n)
     return sum == get32(d + n - 4);
 }
 
-/* the level select's pictures, made by the staged game itself from cart.dat */
+/* the level select's pictures, made by the staged game itself from game.dat */
 static int pictures(ctx *c)
 {
     static const char *const args[] = { "--headless", "--updates", "3", NULL };

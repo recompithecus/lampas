@@ -4,7 +4,7 @@ a function under its own @routine tag.
 
 Folded into other converted code
 --------------------------------
-  81:BB04 UnpackSetBegin, 81:BB3D UnpackBegin, 81:BB49 UnpackGroup -> data/'s unpack_graphics (unpack.c)
+  81:BB04 UnpackSetBegin, 81:BB3D UnpackBegin, 81:BB49 UnpackGroup -> the converter's unpack (tools/convert/graphics.c); unpack.c takes game.dat's unpacked graphics
   81:B9F1 LevelGraphicsLoadEnd -> unpack.c LevelGraphicsLoad
   81:9CBE PaletteOffset -> palette.c (palette n's first colour is n * 16)
   81:9DF9 PaletteColourStep, 81:9E06 PaletteChannelStep -> palette.c colour_step, channel_step
@@ -13,16 +13,21 @@ Folded into other converted code
   81:9F7E ColourFadeStep -> tasks.c fade_step
   80:84AA TextBufferPartUpload -> uploads.c text_part_upload
   80:8899 VramListUpload -> uploads.c list_upload
-  80:8469 TextBufferUpload, 80:841E VramQueueFlush, 80:87FE TileBlockQueueFlush,
-  80:874F PaletteUploadFrom -> video.c video_vblank (PaletteUploadFrom's source is
-         never set: only source 0, the palette, is used)
+  80:8469 TextBufferUpload, 80:874F PaletteUploadFrom -> video.c video_vblank
+         (PaletteUploadFrom's source is never set: only source 0, the palette, is
+         used)
+  80:841E VramQueueFlush, 80:87FE TileBlockQueueFlush, 80:884C VramWordsUpload ->
+         none: their queues' writers write at once (actor_pictures.c, tile_blocks.c,
+         kind33.c, placement.c); VramWordsUpload's queue is never filled
+  80:84E2 VramUploadByNumber -> uploads.c VideoUploadNumbered, at its callers
   80:8793 ScrollRegistersWrite -> scroll.c video_scroll_latch
   80:85E2 Mode7MatrixWrite, 80:867A Mode7ElementScale -> video.c draw_mode7, mode7_scaled
   81:B059 Mode7GraphicsConvert, 81:B07E Mode7TilesConvert, 81:B097 Mode7TileRowsConvert,
   81:B035 VramWordsToBuffer, 81:B012 Mode7MapToBuffer, 81:AFC0 Mode7MapClear,
-  81:AFDF Mode7MapFromBuffer -> video.c video_mode7_build: the record reads the
-         tiles and map back from video memory; the caller passes them (Jeff,
-         2026-11-19)
+  81:AFDF Mode7MapFromBuffer -> the converter (tools/convert/mode7_screens.c): the record reads
+         the tiles and map back from video memory; game.dat holds each screen's
+         pixels and cells made from them, and video.c video_mode7_build sends them
+         (Jeff, 2026-11-19)
   81:B120 SineTableBuild -> mode7.c sine_table_build
   81:B25B RotateSine -> mode7_rotate.c rotate_sine
   82:8735 HdmaStartAtBase -> window_effects.c hdma_start with place 0
@@ -85,5 +90,5 @@ Known gaps, settled 2026-11-20 (video, from evidence)
          title); the staging now leaves 0 there. The waves (title start, effect 3) are its only reader.
   VRAM-address fields: g.bg_map / g.bg_tiles (VideoMap / VideoTiles) replace g.bg_map_at / bg_tiles_at / bg_map_size.
          Level 7's BG2 is a 64 x 64 map (VIDEO_MAP_BACK_TALL, pages $3800 $3C00 $4000 $4400).
-  g.band_pos: nothing reads it (the parallax reads g.line_data + $400); system/reset.c clears it instead of those bytes:
-         with its owner.
+  g.band_pos: gone; the drifting bands' positions and speeds are g.band_position and g.band_speed (the original's
+         $7E:F800 and $F900), which system/reset.c clears with the per-line effects' lines.

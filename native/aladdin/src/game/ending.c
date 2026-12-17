@@ -34,7 +34,6 @@
 #define STAGE_HOLD_FRAMES 0x3F
 #define TEXT_PALETTES_A 0x61
 #define TEXT_PALETTES_B 0x5F
-#define TEXT_BANDS_CHANNEL 5
 #define TIMED_PAGES 0x0E            /* the timed pages' place in the page tables (byte offset) */
 #define TIMED_LAST 0x0D             /* the timed pages: 13 */
 #define PAGE_FIRST_WAIT 0x0200      /* frames before the first timed page */
@@ -151,7 +150,6 @@ static void wipe_right_step(Task *t, uint8_t x)
  */
 static void stage_frame(bool bands)
 {
-    g.tile_blocks_count = 0;
     g.frame_ready = 0;
     OamBuildBegin();
     if (bands)
@@ -161,15 +159,15 @@ static void stage_frame(bool bands)
     OamDrawActors();
     BgFollowLayers();
     g.frame_ready++;
-    g.tile_blocks_pending++;
-    g.vram_queue_pending++;
 }
 
 /*
  * @routine 82:B501 EndingFrameEnd
  * WHAT IT DOES: Ends a frame of the ending's stages task: the frame's
- * update, then the wait for the next frame, again while the VRAM queue is
- * still waiting.
+ * update, then the wait for the next frame.
+ * HOW: The original waits again while its VRAM queue's mark ($0858) is
+ * set; its NMI cleared the mark in the frame that set it, so the wait never
+ * waited, and the queue is gone (the writes go at once).
  */
 static TaskRun frame_end(Task *t)
 {
@@ -181,8 +179,6 @@ static TaskRun frame_end(Task *t)
         *at = 1;
         return task_wait(t, 1);
     }
-    if (g.vram_queue_pending)
-        return task_wait(t, 1);
     return task_return(t);
 }
 
@@ -479,7 +475,7 @@ enum {
  * drawn, revealed and left up; the task then waits a frame at a time for
  * good, until the next stage's caption takes its slot.
  * HOW: The timed one starts at page 0 with its first wait; both: palettes
- * $61 and $5F, HDMA channel 5 on the bands' window bytes (TextBandsCommit),
+ * $61 and $5F, the bands' window bytes shown line by line (TextBandsShow),
  * window 2 open, the kept options' third setting cleared and sealed. Per
  * page: the layer cleared, the bands masked, the page and its places from
  * the tables in bank $A5 (the page ($EE) twice, plus 14 for the timed),
@@ -497,13 +493,9 @@ static TaskRun text_pages(Task *t, uint16_t *at)
         case TX_SETUP:
             PaletteLoad(TEXT_PALETTES_A);
             PaletteLoad(TEXT_PALETTES_B);
-            t->own.ending_text.flip = 0;
-            g.line_channel[TEXT_BANDS_CHANNEL].target = LINE_WINDOW_USE_BG34;
-            g.line_channel[TEXT_BANDS_CHANNEL].direct = 0;
             for (x = 0; x < 8; x++)
                 g.text_bands[x] = 0;
-            TextBandsCommit(t);
-            g.line_effects_on |= 1u << TEXT_BANDS_CHANNEL;
+            TextBandsShow();
             g.window_edges[2] = 0;
             g.window_edges[3] = 0xFF;
             g.kept_options[2] = 0;
@@ -530,11 +522,9 @@ static TaskRun text_pages(Task *t, uint16_t *at)
             DataRef places;
 
             TextLayerClear();
-            for (x = 0; x < 8; x++) {
+            for (x = 0; x < 8; x++)
                 g.text_bands[x] = 8;
-                g.text_band_values[x] = 8;
-            }
-            TextBandsCommit(t);
+            TextBandsCommit();
             x = (unsigned)(g.ending_page * 2u + t->own.ending_text.timed);
             places = ending_text_places((uint8_t)x);
             TextPageDraw(ending_text_page((uint8_t)x), &places);

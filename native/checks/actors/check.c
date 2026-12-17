@@ -145,7 +145,7 @@ static void load_world(const uint8_t *w, int player)
             g.screen_map.places[k] = (uint16_t)(w[0x1F000 + 2 * k] | w[0x1F001 + 2 * k] << 8);
 }
 
-/* the record offsets of own.bytes, in order */
+/* the record offsets of the own bytes, by place (actor_own_raw) */
 static const uint8_t own_at[32] = {
     0x0A, 0x11, 0x13, 0x16, 0x17, 0x18, 0x29, 0x2A, 0x35, 0x36,
     0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49,
@@ -191,7 +191,7 @@ static void record_from(Actor *a, const uint8_t *w, int i)
     a->next = record_at(w16(r, 0x37));
     a->tile_slot = r[0x39];
     for (k = 0; k < 32; k++)
-        a->own.bytes[k] = r[own_at[k]];
+        actor_own_raw(a)[k] = r[own_at[k]];
     /* the places a kind may keep as a field: the word's address in the data
        bank $80 (the tables the demo reads there; a table in another bank
        starts wrong until the kind sets it) */
@@ -347,7 +347,7 @@ static void compare(int i)
             continue;
         if (k + 1 < 32 && own_at[k + 1] == o + 1) {
             /* a record named in two own bytes: the original's address ($08DB + $50 n), natively the index n */
-            uint16_t word = w16(r, o), own = (uint16_t)(a->own.bytes[k] | a->own.bytes[k + 1] << 8);
+            uint16_t word = w16(r, o), own = (uint16_t)(actor_own_raw(a)[k] | actor_own_raw(a)[k + 1] << 8);
 
             if (word >= RECORD(0) && word < RECORD(ACTOR_RECORDS) && !((word - RECORD(0)) % 0x50)
                 && own == (uint16_t)((word - RECORD(0)) / 0x50)) {
@@ -357,8 +357,8 @@ static void compare(int i)
             }
         }
         if (o == 0x49) {
-            /* +$49-$4A: own bytes 25 and 30 (OWN_4A is placed after OWN_4F): a record named there, as above */
-            uint16_t word = w16(r, 0x49), own = (uint16_t)(a->own.bytes[k] | a->own.bytes[30] << 8);
+            /* +$49-$4A: own bytes 25 and 30 (+$4A is kept after +$4F): a record named there, as above */
+            uint16_t word = w16(r, 0x49), own = (uint16_t)(actor_own_raw(a)[k] | actor_own_raw(a)[30] << 8);
 
             if (word >= RECORD(0) && word < RECORD(ACTOR_RECORDS) && !((word - RECORD(0)) % 0x50)
                 && own == (uint16_t)((word - RECORD(0)) / 0x50)) {
@@ -374,8 +374,8 @@ static void compare(int i)
         if (o == 0x4A && a->kind == 0x97) {
             /* the free-list place ActorFreeListTake gave: a byte offset (2 a record) in the original, the index natively */
             compared++;
-            if ((uint8_t)(a->own.bytes[k] * 2) != r[o])
-                differ(i, name, a->own.bytes[k], r[o]);
+            if ((uint8_t)(actor_own_raw(a)[k] * 2) != r[o])
+                differ(i, name, actor_own_raw(a)[k], r[o]);
             continue;
         }
         if (o == 0x17 || o == 0x2A || o == 0x4B || o == 0x4E || o == 0x4F)
@@ -387,7 +387,7 @@ static void compare(int i)
         if (o == 0x16 || o == 0x29 || o == 0x4A) {
             /* a place a kind keeps as its own bytes or as a field (probes,
                own_pictures, stream): the word matches in either form */
-            uint16_t word = w16(r, o), own = (uint16_t)(a->own.bytes[k] | a->own.bytes[k + 1] << 8);
+            uint16_t word = w16(r, o), own = (uint16_t)(actor_own_raw(a)[k] | actor_own_raw(a)[k + 1] << 8);
             uint32_t at = o == 0x16 ? a->probes.at : o == 0x29 ? a->own_pictures.at : a->stream.at;
 
             compared++;
@@ -395,10 +395,10 @@ static void compare(int i)
                 differ(i, name, own ? own : at, word);
         } else if (o == 0x18) {
             compared++;
-            if (a->own.bytes[k] != r[0x18] && a->probe_at != r[0x18])
-                differ(i, name, a->own.bytes[k] ? a->own.bytes[k] : a->probe_at, r[0x18]);
+            if (actor_own_raw(a)[k] != r[0x18] && a->probe_at != r[0x18])
+                differ(i, name, actor_own_raw(a)[k] ? actor_own_raw(a)[k] : a->probe_at, r[0x18]);
         } else {
-            SAME(name, a->own.bytes[k], r[o]);
+            SAME(name, actor_own_raw(a)[k], r[o]);
         }
     }
 }
@@ -533,7 +533,7 @@ static void made_for_kinds(void)
         p->probes.at = 0;
         p->probe_at = 0;
         p->own_pictures.at = 0;
-        memset(p->own.bytes, 0, sizeof p->own.bytes);
+        memset(&p->own, 0, sizeof p->own);
         printf("frame %d: actor 0 (kind $%02X) made by the level's set-up: new\n", frame, p->kind);
     }
 

@@ -16,19 +16,11 @@
 #include "audio/sound.h"
 #include "data/kinds_b_tables.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of a pause */
-    uint8_t unused_41_44[4];    /* +$41-$44 */
-    uint8_t up;                 /* +$45: set once it flies (Kind37Wait then ends it as other actors) */
-    uint8_t hit;                /* +$46: Kind37Wait's: 1 bounced on, 2 downed by a shot */
-    uint8_t frame_kept;         /* +$47: ActorYByFrame47's frame */
-    uint8_t side;               /* +$48: the side Aladdin is on (ActorSideOfPlayer) */
-    uint8_t checks;             /* +$49: near checks left before it may turn */
-} K38Own;
-
-static inline K38Own *k38(Actor *a) { return (K38Own *)a->own.bytes; }
+/* its own bytes (own.k38); its pair's (own.pair: let_go, set once it
+   flies, after which Kind37Wait ends it as other actors; hit; its sender's
+   and its thing's records) and ActorYByFrame47's frame (own.frame_kept) */
+static inline Kind38Own *k38(Actor *a) { return &a->own.k38; }
+static inline PairOwn *pair(Actor *a) { return &a->own.pair; }
 
 enum {
     ROLL = ACTOR_RESUME_OWN,    /* each frame it rolls */
@@ -46,7 +38,7 @@ enum {
 /* The turn to him: 16 frames facing his side. */
 static int turn(Actor *a)
 {
-    K38Own *k = k38(a);
+    Kind38Own *k = k38(a);
 
     k->frames = 0x10;
     a->facing = (uint8_t)(k->side & 0x01);
@@ -86,7 +78,7 @@ static int on_or_out(Actor *a)
  */
 int Kind38Start(Actor *a)
 {
-    K38Own *k = k38(a);
+    Kind38Own *k = k38(a);
 
     switch (a->resume) {
     case ACTOR_START:
@@ -96,11 +88,11 @@ int Kind38Start(Actor *a)
         a->flip = 1;
         AnimStart(a, 0);
         a->probes = k38_probes();
-        k->frame_kept = 0;
-        a->own.bytes[OWN_4B] = 0x08;
-        a->own.bytes[OWN_4A] = 0;
-        k->up = 0;
-        k->hit = 0;
+        a->own.frame_kept.frame47 = 0;
+        k->unread4b = 0x08;
+        k->unread4a = 0;
+        pair(a)->let_go = 0;
+        pair(a)->hit = 0;
         k->checks = 1;
         ActorSpeedXSet(a, 0x18);
         a->resume = ROLL;
@@ -124,7 +116,7 @@ int Kind38Start(Actor *a)
     case TURN_PAUSE:
         if (--k->frames)
             return 1;
-        k->up++;
+        pair(a)->let_go++;
         AnimStart(a, 1);
         k->frames = 0x20;
         a->resume = SHOW;
@@ -142,7 +134,7 @@ int Kind38Start(Actor *a)
     case ACTOR_START_SECOND:
         AnimStart(a, 3);
         SoundQueueAdd(0x0F);
-        if (k->hit != 1) {
+        if (pair(a)->hit != 1) {
             ActorMotionPreset(a, 0x1F);
             a->resume = SHOT_WAITED;
             return 0x0A;
@@ -200,21 +192,19 @@ int Kind38Start(Actor *a)
  */
 int Kind37Wait(Actor *a)
 {
-    K38Own *k = k38(a);
-
     if (ActorBouncesOrHurtsPlayer(a) == 1) {
         a->state |= 0x8C;
         a->flags &= 0x7F;
-        k->hit = 1;
+        pair(a)->hit = 1;
     }
     if (ActorDownedByShot(a))
-        k->hit = 2;
+        pair(a)->hit = 2;
     AnimStep(a);
-    if (a->own.bytes[OWN_45])
+    if (pair(a)->let_go)
         return ActorEndOutOfRange(a, 0x10);
     if (ActorInRange(a, 0x10))
         return ACTOR_GOES_ON;
-    ActorFreePlaced(&g.actors[a->own.bytes[OWN_4E] | a->own.bytes[OWN_4F] << 8]);
-    g.actors[a->own.bytes[OWN_4C] | a->own.bytes[OWN_4D] << 8].own.bytes[OWN_4B]--;
+    ActorFreePlaced(&g.actors[pair(a)->other]);
+    g.actors[pair(a)->sender].own.pair.live--;
     return ActorEndPlaced(a);
 }

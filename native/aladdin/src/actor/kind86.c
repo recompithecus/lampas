@@ -9,27 +9,7 @@
 #include "audio/sound.h"
 
 /* its own bytes */
-typedef struct {
-    uint8_t before_13[OWN_13];
-    uint8_t hold_at;            /* +$13: ActorHoldPlayer's offset for the player */
-    uint8_t before_40[OWN_40 - OWN_13 - 1];
-    uint8_t count;              /* +$40: frames left of each step of its cycle */
-    uint8_t unused_41_42[2];
-    uint8_t home_y[2];          /* +$43-$44: its y pixels as it started: the rise ends above it */
-    uint8_t unused_45_46[2];
-    uint8_t last_y[2];          /* +$47-$48: its y pixels as this frame began */
-    uint8_t stood;              /* +$49: nonzero, the player stands on it this frame */
-    uint8_t unused_4c_4e[3];
-    uint8_t own_4f;             /* +$4F: cleared as it starts (ActorHoldPlayer's pause) */
-    uint8_t left;               /* +$4A: the drop's frames left (1: its zone hurt him, the drop ends) */
-    uint8_t pair;               /* +$4B: the placed one: its child, as its index in g.actors (0 none) */
-} K86Own;
-
-_Static_assert(sizeof(K86Own) == OWN_BYTES, "kind $86's view follows own.bytes");
-
-static inline K86Own *k86(Actor *a) { return (K86Own *)a->own.bytes; }
-static inline uint16_t get16(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
-static inline void set16(uint8_t *b, uint16_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); }
+static inline Kind86Own *k86(Actor *a) { return &a->own.k86; }
 
 enum {
     CHILD = ACTOR_RESUME_OWN,   /* the child: it only animates */
@@ -64,7 +44,7 @@ static Actor *child_of(Actor *a)
  */
 static void Kind86HeightKeep(Actor *a)
 {
-    set16(k86(a)->last_y, pixels(a->y));
+    k86(a)->last_y = pixels(a->y);
     k86(a)->stood = 0;
 }
 
@@ -79,7 +59,7 @@ static void Kind86Carry(Actor *a)
 
     if (!k86(a)->stood)
         return;
-    p->y = with_pixels(p->y, (uint16_t)(pixels(a->y) - get16(k86(a)->last_y) + pixels(p->y)));
+    p->y = with_pixels(p->y, (uint16_t)(pixels(a->y) - k86(a)->last_y + pixels(p->y)));
 }
 
 /*
@@ -171,7 +151,7 @@ static int step(Actor *a, uint16_t resume, uint8_t frames)
  */
 int Kind86Start(Actor *a)
 {
-    K86Own *k = k86(a);
+    Kind86Own *k = k86(a);
     Actor *c;
 
     switch (a->resume) {
@@ -185,7 +165,7 @@ int Kind86Start(Actor *a)
             a->resume = CHILD;
             return 1;
         }
-        k->own_4f = 0;
+        a->own.hold.pause = 0;
         a->spawn_at = 0;
         c = ActorSpawn(a, a->kind);
         if (c) {
@@ -202,7 +182,7 @@ int Kind86Start(Actor *a)
         return 1;
     case SPAWNED:
         AnimStart(a, 0x0E);
-        set16(k->home_y, pixels(a->y));
+        k->home_y = pixels(a->y);
         return cycle(a);
     case HOLD:
         Kind86StandCheck(a);
@@ -260,7 +240,7 @@ int Kind86Start(Actor *a)
         turn(a);
         ActorStepYBack(a);
         Kind86Carry(a);
-        if (pixels(a->y) >= get16(k->home_y))
+        if (pixels(a->y) >= k->home_y)
             return 1;
         return cycle(a);
     default:                            /* ACTOR_START_SECOND: 84:980F Kind86End */
@@ -283,7 +263,7 @@ int Kind86Wait(Actor *a)
 
     if (a->spawn_byte & 0x04)
         return ACTOR_GOES_ON;
-    k86(a)->hold_at = 0x06;
+    a->own.hold.held_at = 0x06;
     ActorHoldPlayer(a);
     if (ActorZoneHurtsPlayer(a, 0x5C))
         k86(a)->left = 0x01;

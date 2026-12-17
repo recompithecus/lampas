@@ -11,9 +11,12 @@
 /* the in-view flag (the view's box) and the original's box both hold the range point */
 bool ActorOnScreen(const Actor *a)
 {
+    static int dev = -1;                /* ALADDIN_DEV_TRIGGERS, read once: this runs for every actor's every test */
     bool on = (a->flags & 0x40) && a->on_screen;
 
-    if (getenv("ALADDIN_DEV_TRIGGERS")) {
+    if (dev < 0)
+        dev = getenv("ALADDIN_DEV_TRIGGERS") != NULL;
+    if (dev) {
         ViewBox o = view_box_screen(a->view_box);
 
         DevTrigger(4, "screen", a, on, (int32_t)(int16_t)(pixels(a->x) - g.range_x), (int32_t)(int16_t)(pixels(a->y) - g.range_y),

@@ -12,17 +12,8 @@
 
 enum { INSIDE = 1 };                    /* a->call_at: past the first frame */
 
-static uint16_t own16(const Actor *a, int at)
-{
-    return (uint16_t)(a->own.bytes[at] | a->own.bytes[at + 1] << 8);
-}
-
-/* the point ActorGoToPoint goes to, its direction set, and ActorSpawnLookWait's kind */
-#define GOTO_X OWN_48
-#define GOTO_Y OWN_4A
-#define GOTO_SET OWN_4C
-#define SPAWN_KIND OWN_4D
-#define RISE_LIMIT OWN_45               /* the rise's top speed (word) */
+/* the point ActorGoToPoint goes to, its direction set, ActorSpawnLookWait's
+   kind and the rise's top speed are the actor's own.point (kind_own.h) */
 
 /*
  * @routine 83:FC5D ActorGoToPoint
@@ -35,14 +26,14 @@ static uint16_t own16(const Actor *a, int at)
  */
 int ActorGoToPoint(Actor *a)
 {
-    uint16_t x = own16(a, GOTO_X), y = own16(a, GOTO_Y);
+    uint16_t x = a->own.point.goto_x, y = a->own.point.goto_y;
 
     if (a->call_at && ActorNearPoint(a, 0x20, x, y)) {
         a->call_at = 0;
         return ACTOR_RETURNS;
     }
     a->facing = ActorAimAt(a, x, y);
-    ActorMoveByVector(a, a->own.bytes[GOTO_SET]);
+    ActorMoveByVector(a, a->own.point.goto_set);
     a->call_at = INSIDE;
     return 1;
 }
@@ -79,16 +70,15 @@ int ActorRiseWhenInReach(Actor *a, uint8_t at)
     if (!a->call_at) {
         if (!in_reach(a, &e))
             return ACTOR_RETURNS_C;
-        a->own.bytes[RISE_LIMIT] = (uint8_t)(e.limit << 4);
-        a->own.bytes[RISE_LIMIT + 1] = (uint8_t)(e.limit >> 4);
+        a->own.point.rise_limit = (uint16_t)(e.limit << 4);
         a->speed_y = (int32_t)((uint32_t)e.speed << 4);
         a->accel_y = e.step;
         a->call_at = INSIDE;
         return 1;
     }
     speed = (uint16_t)(a->accel_y + (uint16_t)a->speed_y);
-    if (speed >= own16(a, RISE_LIMIT))
-        speed = own16(a, RISE_LIMIT);
+    if (speed >= a->own.point.rise_limit)
+        speed = a->own.point.rise_limit;
     a->speed_y = speed;
     ActorMoveY(a);
     if (!ActorOutOfGround(a))
@@ -105,7 +95,7 @@ int ActorRiseWhenInReach(Actor *a, uint8_t at)
  */
 int ActorSpawnLookWait(Actor *a)
 {
-    if (ActorSpawnSameLook(a, a->own.bytes[SPAWN_KIND]))
+    if (ActorSpawnSameLook(a, a->own.point.spawn_kind))
         return ACTOR_RETURNS;
     return 1;
 }

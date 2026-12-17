@@ -10,12 +10,9 @@
 #include "audio/sound.h"
 #include "video/video.h"
 
-#define PIECE_NUMBER OWN_40     /* +$40: the piece's place in the chain (8: the one that runs the pattern) */
-#define SWEEP_SPEED OWN_3A      /* the sweep's speed entry (the original's +$1D); negative: still */
-#define SWEEP_FRAMES OWN_44     /* +$44: frames left of a sweep */
 #define SWEEP_FROM 0x80         /* the sweep keeps between these x pixels (low byte) */
 #define SWEEP_TO 0xF0
-#define LAST_PIECE 8
+#define LAST_PIECE 8            /* own.chain.number of the eighth piece, the one that runs the pattern */
 #define RANDOM_SWEEP 0x0C       /* the pick lists' bases: the sweep's pick, the head turn's pick, the sweep's speed */
 #define RANDOM_TURN 0x14
 #define RANDOM_SPEED 0x21
@@ -65,8 +62,8 @@ static int sweep_begin(Actor *a)
         g.first_sweeps--;
     else
         g.riser_course = pick(a, RANDOM_SWEEP);
-    a->own.bytes[SWEEP_SPEED] = (uint8_t)RandomFromList((uint8_t)(g.chain_round + RANDOM_SPEED));
-    a->own.bytes[SWEEP_FRAMES] = 0xFF;
+    a->own.chain.sweep_speed = (uint8_t)RandomFromList((uint8_t)(g.chain_round + RANDOM_SPEED));
+    a->own.chain.wait = 0xFF;           /* the sweep's frames */
     a->resume = SWEEP_RUN;
     return 1;
 }
@@ -76,8 +73,8 @@ static int sweep_run(Actor *a)
     uint8_t s;
 
     if ((uint8_t)pixels(g.actors[0].x) >= (uint8_t)pixels(a->x))
-        a->own.bytes[SWEEP_SPEED] = 0;
-    s = a->own.bytes[SWEEP_SPEED];
+        a->own.chain.sweep_speed = 0;
+    s = a->own.chain.sweep_speed;
     if (!(s & 0x80)) {
         uint16_t low = (uint16_t)((uint16_t)a->x + sweep_step(s));
         uint8_t x = (uint8_t)(low >> 8);
@@ -86,15 +83,15 @@ static int sweep_run(Actor *a)
         if (!s && x >= SWEEP_TO) {
             a->x = with_pixels(a->x, (uint16_t)((pixels(a->x) & 0xFF00) | SWEEP_TO));
             a->x &= ~0xFFu;
-            a->own.bytes[SWEEP_SPEED] = 0x02;
+            a->own.chain.sweep_speed = 0x02;
         }
         if (x < SWEEP_FROM) {           /* 84:88AF, which no script meets */
             a->x = with_pixels(a->x, (uint16_t)((pixels(a->x) & 0xFF00) | SWEEP_FROM));
             a->x &= ~0xFFu;
-            a->own.bytes[SWEEP_SPEED] = 0;
+            a->own.chain.sweep_speed = 0;
         }
     }
-    if (--a->own.bytes[SWEEP_FRAMES])
+    if (--a->own.chain.wait)
         return 1;
     return next_phase(a);
 }
@@ -106,7 +103,7 @@ static int long_turn(Actor *a)
     g.head_turns = 0;
     g.head_anim = 1;
     ActorListStart(a, CHAIN_SLIDE0, 0x01);
-    a->probe_at = 1;
+    a->list_done = 1;
     a->resume = TURN_STEP_DOWN;
     return 1;
 }
@@ -123,8 +120,7 @@ static int head_turn(Actor *a)
         return long_turn(a);
     g.head_cue = 0;
     head->resume = KIND73_OWN_TURN;
-    head->own.bytes[OWN_35] = (uint8_t)KIND73_OWN_TURN;
-    head->own.bytes[OWN_36] = (uint8_t)(KIND73_OWN_TURN >> 8);
+    head->own.chain.stomped_at = KIND73_OWN_TURN;
     a->resume = HEAD_CUE_WAIT;
     return 1;
 }
@@ -143,7 +139,7 @@ static int next_phase(Actor *a)
 /* $84:87EC: the eighth piece runs the pattern; the others stay. */
 static int piece_on(Actor *a)
 {
-    if (a->own.bytes[PIECE_NUMBER] != LAST_PIECE) {
+    if (a->own.chain.number != LAST_PIECE) {
         a->resume = PIECE_STAY;
         return 1;
     }

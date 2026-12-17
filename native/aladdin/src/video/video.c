@@ -38,14 +38,14 @@ RUNAHEAD_KEEP(mode7_cells)
 RUNAHEAD_KEEP(mode7_pixels)
 RUNAHEAD_KEEP(mode7_cells_changed)
 RUNAHEAD_KEEP(mode7_pixels_changed)
-/* BG2's 64 x 64 map at $3800-$47FF as the game's own words: a byte upload to the map (one half of each word, as the lava
-   flow's picture on level 7 is animated) keeps the other half */
-#define BACK_TALL_AT 0x3800
-#define BACK_TALL_WORDS 0x1000
-static uint16_t back_tall_words[BACK_TALL_WORDS];
+/* the tall backdrop's 64 x 64 words, row by row, as the game's own: a write of one half of each (as the lava flow's picture
+   on level 7 is animated) keeps the other half */
+static uint16_t back_tall_words[64 * 64];
 RUNAHEAD_KEEP(back_tall_words)
-static uint8_t mode7_up;            /* Mode7ScreenSetup ran since DisplayDefaults: writes reach Mode 7 */
 static uint8_t mode7_outside;       /* outside the plane transparent (Mode7ScreenSetup); else it repeats */
+static const int32_t map_rows[VIDEO_MAP_KINDS] = {        /* each video map's rows, as made (video_init) */
+    [VIDEO_MAP_BACK] = 32, [VIDEO_MAP_FRONT] = 32, [VIDEO_MAP_TEXT] = 32, [VIDEO_MAP_BACK_TALL] = 64,
+};
 
 /* the sprites the picture shows: the game's list as the last frame that
    sent it left it (the original's sprite table keeps its last upload) */
@@ -267,7 +267,6 @@ void video_init(void)
     between_keep(shown_anchor, lists_cap * sizeof *shown_anchor);
     between_keep(shown_anchor_fx, lists_cap * sizeof *shown_anchor_fx);
     between_keep(&shown_count, sizeof shown_count);
-    between_keep(&mode7_up, sizeof mode7_up);
     between_keep(&mode7_outside, sizeof mode7_outside);
     between_keep(&view, sizeof view);
     between_variable(shown_sprites, sizeof *shown_sprites, shown_used);
@@ -303,103 +302,227 @@ nshvc_tiles video_sprite_tiles(void)
     return tiles[VIDEO_TILES_HIGH];
 }
 
-/* ---- writes by video address ---- */
+/* ---- writing the art: each write names the tile set or map it writes (video.h) ---- */
 
-/* A write that is not whole tiles of a tile set it reaches: reported once
-   (the record's writes measured so far are all whole tiles). */
-static void not_whole_tiles(uint16_t address, uint32_t words)
+static const uint8_t map_cols[VIDEO_MAP_KINDS] = { [VIDEO_MAP_BACK] = 64, [VIDEO_MAP_FRONT] = 64, [VIDEO_MAP_TEXT] = 32, [VIDEO_MAP_BACK_TALL] = 64 };
+
+/* the bytes of a tile of a set: 32 at 4 bits, 16 at 2 */
+static unsigned tile_bytes(VideoTiles set)
+{
+    return set == VIDEO_TILES_TEXT ? 16u : 32u;
+}
+
+/* a write that does not fit what it names: reported once, left out (the record's writes all fit) */
+static int fits(const char *what, unsigned first, unsigned count, unsigned room)
 {
     static int told;
 
+    if (first + count <= room)
+        return 1;
     if (!told) {
         told = 1;
-        fprintf(stderr, "video: a write of %u words at video address %04X is not whole tiles; left out of the tile sets\n",
-                words, address);
+        fprintf(stderr, "video: %s %u-%u past the %u there are; left out\n", what, first, first + count - 1, room);
     }
+    return 0;
 }
 
-/* words [first, first + n) of a tile set whose tiles are `size` words,
-   its tile 0 at video address `base` (below 0 for a set that wraps round) */
-static void tiles_part(nshvc_tiles t, int32_t base, uint32_t size, uint32_t first, uint32_t n, const uint16_t *w)
+void video_tiles_put(VideoTiles set, unsigned first, const uint8_t *planar, unsigned count)
 {
-    uint32_t at = (uint32_t)((int32_t)first - base);
-    uint8_t bytes[2 * 256];
+    if (count && fits("tiles", first, count, 1024))
+        between_tiles_write(tiles[set], first, planar, count, NSHVC_TILES_PLANAR, (size_t)count * tile_bytes(set));
+}
 
-    if (at % size || n % size) {
-        not_whole_tiles((uint16_t)first, n);
+/* The sprite tiles a look names (slot_gfx.h): the high set's from 256 + its tile base, or a slot's own past the original's
+   four (64 a slot, in the slot sets: a run past the slot's 64 goes on into the next slot's, as the original's did) */
+void video_sprite_tiles_put(uint32_t look, int first, const uint8_t *planar, unsigned count)
+{
+    unsigned slot = look_slot(look);
+
+    if (!count)
+        return;
+    if (!slot) {
+        int t = 256 + (int)(look & 0x01FF) + first;
+
+        if (t >= 0)
+            video_tiles_put(VIDEO_TILES_HIGH, (unsigned)t, planar, count);
         return;
     }
-    /* the planar bytes in the original's order: each word low, then high; in runs of 256 words
-       (whole tiles of 16 or 8 words), since a write can be longer than bytes (the text map's 1,024) */
-    while (n > 0) {
-        uint32_t run = n < 256 ? n : 256;
+    {
+        int t = SLOT_TILES * (int)(slot - 5) + first;
+        unsigned open = SLOT_TILES * (slots_count() > SLOTS_STD ? slots_count() - SLOTS_STD : 0);
+        unsigned set_tiles = SLOT_TILES * SLOT_SET_SLOTS;
 
-        for (uint32_t i = 0; i < run; i++) {
-            bytes[2 * i] = (uint8_t)w[i];
-            bytes[2 * i + 1] = (uint8_t)(w[i] >> 8);
+        if (t < 0 || (unsigned)t >= open)
+            return;
+        if ((unsigned)t + count > open)
+            count = open - (unsigned)t;
+        while (count) {             /* each set's part: a set holds SLOT_SET_SLOTS slots */
+            unsigned in_set = (unsigned)t % set_tiles, part = set_tiles - in_set < count ? set_tiles - in_set : count;
+
+            between_tiles_write(slot_sets[(unsigned)t / set_tiles], in_set, planar, part, NSHVC_TILES_PLANAR, (size_t)part * 32u);
+            t += (int)part;
+            planar += (size_t)part * 32u;
+            count -= part;
         }
-        between_tiles_write(t, at / size, bytes, run / size, NSHVC_TILES_PLANAR, 2u * run);
-        at += run;
-        w += run;
-        n -= run;
     }
 }
 
-/* words [first, first + n) of a map of 32 x 32 pages, page 0 at `base`; the pages lie two across (page 1 right of 0),
-   and in a map 64 high (`rows` 64) two more below (page 2 under 0) */
-static void map_part(nshvc_map m, uint16_t base, uint32_t first, uint32_t n, const uint16_t *w, unsigned rows)
+static nshvc_map_entry text_entry(TextCell c)
 {
-    while (n > 0) {
-        uint32_t at = first - base, page = at >> 10, cell = at & 0x3FF;
-        uint32_t x = cell & 31, y = cell >> 5, run = 32 - x;
+    return (nshvc_map_entry){ .tile = c.tile, .palette = c.palette, .priority = c.priority, .hflip = c.hflip, .vflip = c.vflip };
+}
 
-        if (run > n)
-            run = n;
-        between_map_write_snes(m, (page & 1) * 32 + x, y + (rows == 64 ? (page >> 1) * 32 : 0), run, 1, w);
-        if (m.id == maps[VIDEO_MAP_BACK].id || m.id == maps[VIDEO_MAP_FRONT].id)
-            arena_maps_note(m.id == maps[VIDEO_MAP_FRONT].id ? VIDEO_MAP_FRONT : VIDEO_MAP_BACK, (page & 1) * 32 + x, y, run, 1, w);
-        first += run;
-        w += run;
-        n -= run;
+void video_text_put(unsigned x, unsigned y, unsigned w, unsigned h, const TextCell *cells)
+{
+    static nshvc_map_entry entries[32 * 32];
+
+    if (!w || !h || !fits("map columns", x, w, map_cols[VIDEO_MAP_TEXT]) || !fits("map rows", y, h, map_rows[VIDEO_MAP_TEXT]))
+        return;
+    for (unsigned i = 0; i < w * h; i++)
+        entries[i] = text_entry(cells[i]);
+    between_map_write(maps[VIDEO_MAP_TEXT], x, y, w, h, entries);
+    for (unsigned r = 0; r < h; r++)
+        hud_layer_write(x, y + r, w, entries + r * w);
+}
+
+void video_map_put(VideoMap map, unsigned x, unsigned y, unsigned w, unsigned h, const uint16_t *words)
+{
+    if (!w || !h || !fits("map columns", x, w, map_cols[map]) || !fits("map rows", y, h, map_rows[map]))
+        return;
+    between_map_write_snes(maps[map], x, y, w, h, words);
+    switch (map) {
+    case VIDEO_MAP_BACK:
+    case VIDEO_MAP_FRONT:
+        arena_maps_note(map, x, y, w, h, words);        /* level $11's fight draws from wider copies of these (arena_maps.c) */
+        break;
+    case VIDEO_MAP_TEXT:
+        for (unsigned r = 0; r < h; r++) {              /* the map a level draws its text layer from (hud_layer.c) */
+            nshvc_map_entry row[32];
+
+            for (unsigned c = 0; c < w; c++)
+                row[c] = text_entry(text_cell(words[r * w + c]));
+            hud_layer_write(x, y + r, w, row);
+        }
+        break;
+    case VIDEO_MAP_BACK_TALL:
+        for (unsigned r = 0; r < h; r++)
+            memcpy(&back_tall_words[(y + r) * 64 + x], words + r * w, w * sizeof *words);
+        break;
+    default:
+        break;
     }
 }
 
-/* a play field or backdrop's video map (64 x 32) written whole, from its 64 x 32 words row by row (LevelMapsFreeze) */
-void video_map_write(VideoMap map, const uint16_t *words)
+void video_map_fill(VideoMap map, unsigned x, unsigned y, unsigned w, unsigned h, uint16_t word)
 {
-    between_map_write_snes(maps[map], 0, 0, 64, 32, words);
-    arena_maps_note(map, 0, 0, 64, 32, words);
+    static uint16_t cells[64 * 64];
+
+    for (unsigned i = 0; i < w * h && i < 64 * 64; i++)
+        cells[i] = word;
+    if (w * h <= 64 * 64)
+        video_map_put(map, x, y, w, h, cells);
 }
 
-/* cells [first, first + n) of the text map (row by row, 32 a row) to the map a level draws its text layer from */
-static void text_map_part(uint32_t first, uint32_t n, const uint16_t *w)
+/* a map's cells' low or high bytes alone, the other halves kept: the tall backdrop's, the one map written so (level 7's
+   animated picture), whose words are kept for it */
+static void map_halves_put(VideoMap map, int high, unsigned x, unsigned y, unsigned w, unsigned h, const uint8_t *bytes)
 {
-    while (n > 0) {
-        uint32_t x = first & 31, run = 32 - x;
+    static uint16_t cells[64 * 64];
 
-        if (run > n)
-            run = n;
-        hud_layer_write(x, first >> 5, run, w);
-        first += run;
-        w += run;
-        n -= run;
+    if (map != VIDEO_MAP_BACK_TALL || !fits("map columns", x, w, 64) || !fits("map rows", y, h, 64)) {
+        fits("a half-word write to map", map, 1, 0);
+        return;
+    }
+    for (unsigned r = 0; r < h; r++)
+        for (unsigned c = 0; c < w; c++) {
+            uint16_t was = back_tall_words[(y + r) * 64 + x + c], b = bytes[r * w + c];
+
+            cells[r * w + c] = high ? (uint16_t)((was & 0x00FF) | b << 8) : (uint16_t)((was & 0xFF00) | b);
+        }
+    video_map_put(map, x, y, w, h, cells);
+}
+
+void video_places_put(const VideoPlaces *p, const uint8_t *bytes)
+{
+    static uint16_t cells[64 * 32];
+
+    for (unsigned i = 0; i < p->count; i++) {
+        const VideoPlace *q = &p->at[i];
+        const uint8_t *b = bytes + q->skip;
+        unsigned n = (unsigned)q->w * q->h;
+
+        switch (q->kind) {
+        case PLACE_TILES:
+            video_tiles_put((VideoTiles)q->object, q->first, b, q->count);
+            break;
+        case PLACE_MAP:
+            for (unsigned k = 0; k < n; k++)    /* the words as the original's bytes hold them, low first */
+                cells[k] = (uint16_t)(b[2 * k] | b[2 * k + 1] << 8);
+            video_map_put((VideoMap)q->object, q->x, q->y, q->w, q->h, cells);
+            break;
+        default:
+            map_halves_put((VideoMap)q->object, q->kind == PLACE_MAP_HIGH_BYTES, q->x, q->y, q->w, q->h, b);
+            break;
+        }
     }
 }
 
-/* the part of [first, first + n) inside [lo, hi), as its first and count; 0 if none */
-static uint32_t inside(uint32_t first, uint32_t n, uint32_t lo, uint32_t hi, uint32_t *from)
+/* byte `at` of the text map's bytes: a cell's low half (its tile's low 8 bits) or its high (the rest) */
+static uint8_t text_byte(unsigned at)
 {
-    uint32_t a = first > lo ? first : lo, b = first + n < hi ? first + n : hi;
+    TextCell c = g.text_map[at / 2u];
 
-    *from = a;
-    return b > a ? b - a : 0;
+    return (uint8_t)(at & 1 ? c.tile >> 8 | c.palette << 2 | c.priority << 5 | c.hflip << 6 | c.vflip << 7 : c.tile);
 }
 
-static void mode7_word(uint32_t at, uint16_t w)
+void video_places_put_text(const VideoPlaces *p, unsigned at)
 {
-    mode7_cells[at] = (uint8_t)w;
-    mode7_pixels[at] = (uint8_t)(w >> 8);
-    mode7_cells_changed = mode7_pixels_changed = 1;
+    for (unsigned i = 0; i < p->count; i++) {
+        const VideoPlace *q = &p->at[i];
+        unsigned from = at + q->skip, n = (unsigned)q->w * q->h;
+
+        if (q->kind == PLACE_MAP && q->object == VIDEO_MAP_TEXT && !(from & 1) && from / 2u + n <= 32 * 32) {
+            video_text_put(q->x, q->y, q->w, q->h, g.text_map + from / 2u);
+        } else if ((q->kind == PLACE_MAP_LOW_BYTES || q->kind == PLACE_MAP_HIGH_BYTES) && n <= 64 * 64 &&
+                   from + n <= 2 * 32 * 32) {
+            static uint8_t halves[64 * 64];
+
+            for (unsigned k = 0; k < n; k++)
+                halves[k] = text_byte(from + k);
+            map_halves_put((VideoMap)q->object, q->kind == PLACE_MAP_HIGH_BYTES, q->x, q->y, q->w, q->h, halves);
+        } else {
+            static int told;
+
+            if (!told)
+                fprintf(stderr, "video: an upload of the text map's bytes to an unhandled place (kind %d): left out\n", (int)q->kind);
+            told = 1;
+        }
+    }
+}
+
+/* the bytes an upload of `p` takes from its source */
+unsigned video_places_bytes(const VideoPlaces *p)
+{
+    unsigned most = 0;
+
+    for (unsigned i = 0; i < p->count; i++) {
+        const VideoPlace *q = &p->at[i];
+        unsigned end = q->skip + (q->kind == PLACE_TILES ? q->count * tile_bytes((VideoTiles)q->object)
+                                  : (unsigned)q->w * q->h * (q->kind == PLACE_MAP ? 2u : 1u));
+
+        if (end > most)
+            most = end;
+    }
+    return most;
+}
+
+/* the text map's first `cells` cells (the first rows, then part of the next) to its object */
+static void text_map_send(unsigned cells)
+{
+    if (cells > 32 * 32)
+        cells = 32 * 32;
+    video_text_put(0, 0, 32, cells / 32, g.text_map);
+    video_text_put(0, cells / 32, cells % 32, 1, g.text_map + cells / 32 * 32);
 }
 
 /* the scroll layers' tile set as the game wrote it (the shadow the snapshot keeps): 32 bytes a tile, SNES planar; NULL if none (video/level_fill.c) */
@@ -408,221 +531,26 @@ const uint8_t *video_layer_tiles(uint32_t *count)
     return between_tiles_shadow(tiles[VIDEO_TILES_LOW], count);
 }
 
-static void write_words(uint16_t address, const uint16_t *w, uint32_t n)
+/* a map's words as the game wrote them (the shadow the snapshot keeps), row by row, `*w` x `*h`; the developer's map dump */
+const uint16_t *video_map_words(VideoMap map, uint32_t *w, uint32_t *h)
 {
-    uint32_t first = address & 0x7FFFu, from, k;
-
-    /* the video address has 15 bits: past $7FFF a write goes on at 0 */
-    if (first + n > 0x8000) {
-        uint32_t part = 0x8000 - first;
-
-        write_words((uint16_t)first, w, part);
-        write_words(0, w + part, n - part);
-        return;
-    }
-    if (DevVramShadow)
-        memcpy(DevVramShadow + first, w, n * sizeof *w);
-
-    if ((k = inside(first, n, 0x0000, 0x4000, &from)) != 0) {
-        const uint16_t *p = w + (from - first);
-        uint32_t f2, k2;
-
-        tiles_part(tiles[VIDEO_TILES_LOW], 0x0000, 16, from, k, p);
-        /* the high set's tiles 768-1,023: its base $5000 wraps round to 0 */
-        if ((k2 = inside(from, k, 0x0000, 0x1000, &f2)) != 0)
-            tiles_part(tiles[VIDEO_TILES_HIGH], -0x3000, 16, f2, k2, p + (f2 - from));
-        if (mode7_up)
-            for (uint32_t i = 0; i < k; i++)
-                mode7_word(from + i, p[i]);
-    }
-    if ((k = inside(first, n, BACK_TALL_AT, BACK_TALL_AT + BACK_TALL_WORDS, &from)) != 0) {
-        memcpy(back_tall_words + (from - BACK_TALL_AT), w + (from - first), k * sizeof *w);
-        map_part(maps[VIDEO_MAP_BACK_TALL], 0x3800, from, k, w + (from - first), 64);
-    }
-    if ((k = inside(first, n, 0x4000, 0x4800, &from)) != 0)
-        map_part(maps[VIDEO_MAP_BACK], 0x4000, from, k, w + (from - first), 32);
-    if ((k = inside(first, n, 0x4800, 0x5000, &from)) != 0)
-        map_part(maps[VIDEO_MAP_FRONT], 0x4800, from, k, w + (from - first), 32);
-    if ((k = inside(first, n, 0x5000, 0x8000, &from)) != 0)
-        tiles_part(tiles[VIDEO_TILES_HIGH], 0x5000, 16, from, k, w + (from - first));
-    if ((k = inside(first, n, 0x5000, 0x7000, &from)) != 0)
-        tiles_part(tiles[VIDEO_TILES_TEXT], 0x5000, 8, from, k, w + (from - first));
-    if ((k = inside(first, n, 0x5C00, 0x6000, &from)) != 0) {
-        map_part(maps[VIDEO_MAP_TEXT], 0x5C00, from, k, w + (from - first), 32);
-        text_map_part(from - 0x5C00, k, w + (from - first));
-    }
-}
-
-/* `count` bytes at video address `address`, each the low or the high half of a word of BG2's map at $3800-$47FF, the other
-   half kept: the map's words written as they are then */
-static void back_tall_bytes(uint32_t address, const uint8_t *b, uint32_t count, int high)
-{
-    uint32_t first, last, i, n = inside(address, count, BACK_TALL_AT, BACK_TALL_AT + BACK_TALL_WORDS, &first);
-
-    if (!n)
-        return;
-    last = first + n;
-    for (i = first; i < last; i++) {
-        uint16_t *word = &back_tall_words[i - BACK_TALL_AT];
-
-        *word = high ? (uint16_t)((*word & 0x00FF) | b[i - address] << 8) : (uint16_t)((*word & 0xFF00) | b[i - address]);
-    }
-    write_words((uint16_t)first, back_tall_words + (first - BACK_TALL_AT), last - first);
-}
-
-void vram_write(uint16_t address, const void *data, uint32_t count, VramWrite how)
-{
-    const uint8_t *b = (const uint8_t *)data;
-
-    switch (how) {
-    case VRAM_WORDS: {
-        uint16_t w[256];
-
-        /* in runs the size of w, from bytes in the original's order (low, high) */
-        while (count > 0) {
-            uint32_t run = count < 256 ? count : 256;
-
-            for (uint32_t i = 0; i < run; i++)
-                w[i] = (uint16_t)(b[2 * i] | b[2 * i + 1] << 8);
-            write_words(address, w, run);
-            address = (uint16_t)(address + run);
-            b += 2 * run;
-            count -= run;
-        }
-        break;
-    }
-    case VRAM_LOW_BYTES:
-        for (uint32_t i = 0; i < count; i++)
-            if ((uint16_t)(address + i) < 0x4000) {
-                mode7_cells[(uint16_t)(address + i)] = b[i];
-                mode7_cells_changed = 1;
-            }
-        back_tall_bytes(address, b, count, 0);
-        break;
-    case VRAM_HIGH_BYTES:
-        for (uint32_t i = 0; i < count; i++)
-            if ((uint16_t)(address + i) < 0x4000) {
-                mode7_pixels[(uint16_t)(address + i)] = b[i];
-                mode7_pixels_changed = 1;
-            }
-        back_tall_bytes(address, b, count, 1);
-        break;
-    }
-}
-
-/* words of the slot tile set from word address `address` (VRAM_SLOT_TILES on), whole tiles only */
-static void slot_words(uint32_t address, const uint16_t *w, uint32_t n)
-{
-    uint32_t at = address - VRAM_SLOT_TILES;
-    uint32_t tiles_in = SLOT_TILES * (slots_count() - SLOTS_STD) * 16u;
-    uint32_t set_words = SLOT_TILES * SLOT_SET_SLOTS * 16u;
-
-    if (slots_count() <= SLOTS_STD || at >= tiles_in)
-        return;
-    if (at + n > tiles_in)
-        n = tiles_in - at;
-    while (n) {                     /* each set's part: a set holds SLOT_SET_SLOTS slots */
-        uint32_t in_set = at % set_words, part = set_words - in_set < n ? set_words - in_set : n;
-
-        tiles_part(slot_sets[at / set_words], 0, 16, in_set, part, w);
-        at += part;
-        w += part;
-        n -= part;
-    }
-}
-
-void vram_write_stepped(uint32_t address, const void *data, uint32_t count, uint16_t step)
-{
-    const uint8_t *b = (const uint8_t *)data;
-
-    if (address >= VRAM_SLOT_TILES) {
-        /* a slot's tiles: contiguous (the queue's uploads step by 1, or 0x80 after the high byte, which is 1) */
-        for (uint32_t i = 0; i < count;) {
-            uint16_t w[256];
-            uint32_t run = count - i < 256 ? count - i : 256;
-
-            if (step != 1)
-                run = 1;
-            for (uint32_t k = 0; k < run; k++)
-                w[k] = (uint16_t)(b[2 * (i + k)] | b[2 * (i + k) + 1] << 8);
-            slot_words(address, w, run);
-            address += run * step;
-            i += run;
-        }
-        return;
-    }
-    if (step == 1) {
-        vram_write(address, data, count, VRAM_WORDS);
-        return;
-    }
-    for (uint32_t i = 0; i < count; i++) {
-        uint16_t w = (uint16_t)(b[2 * i] | b[2 * i + 1] << 8);
-
-        write_words(address, &w, 1);
-        address = (uint16_t)(address + step);
-    }
-}
-
-void vram_fill(uint16_t address, uint16_t word, uint32_t count)
-{
-    uint16_t w[256];
-
-    for (int i = 0; i < 256; i++)
-        w[i] = word;
-    while (count > 0) {
-        uint32_t run = count < 256 ? count : 256;
-
-        write_words(address, w, run);
-        address = (uint16_t)(address + run);
-        count -= run;
-    }
+    *w = map_cols[map];
+    *h = (uint32_t)map_rows[map];
+    return between_map_shadow(maps[map]);
 }
 
 /* ---- Mode 7 ---- */
 
 void video_mode7_off(void)
 {
-    mode7_up = 0;
     mode7_outside = 0;
 }
 
-void video_mode7_build(uint8_t row_flag, const uint8_t *planar, const uint8_t *map_words)
+void video_mode7_build(const uint8_t *pixels, const uint8_t *cells)
 {
-    /* the pixels: each of the 256 tiles a byte a pixel, its colours in the
-       palette row the table gives for its row of 16 in the sheet */
-    for (int t = 0; t < 256; t++) {
-        const uint8_t *tile = planar + 32 * t;
-        uint8_t row = mode7_palette_row((uint8_t)((t >> 4) | row_flag));
-
-        for (int y = 0; y < 8; y++) {
-            uint8_t p0 = tile[2 * y], p1 = tile[2 * y + 1];
-            uint8_t p2 = tile[16 + 2 * y], p3 = tile[16 + 2 * y + 1];
-
-            for (int x = 0; x < 8; x++) {
-                int bit = 7 - x;
-                uint8_t px = (uint8_t)((p0 >> bit & 1) | (p1 >> bit & 1) << 1 | (p2 >> bit & 1) << 2 | (p3 >> bit & 1) << 3);
-
-                mode7_pixels[t * 64 + y * 8 + x] = px ? (uint8_t)(px | row) : 0;
-            }
-        }
-    }
-    /* the map: all tile 0, then the 32 x 32 map's words' low bytes at its top left */
-    memset(mode7_cells, 0, sizeof mode7_cells);
-    for (int y = 0; y < 32; y++)
-        for (int x = 0; x < 32; x++)
-            mode7_cells[y * 128 + x] = map_words[2 * (y * 32 + x)];
+    memcpy(mode7_pixels, pixels, sizeof mode7_pixels);
+    memcpy(mode7_cells, cells, sizeof mode7_cells);
     mode7_cells_changed = mode7_pixels_changed = 1;
-    mode7_up = 1;
-    /* the original's staging left in its bank $7F, which the title's waves read later (window_effects.c): the
-       last block's pixels (tiles 0-63) at $5800, the map's low bytes at $5000, and the back map's second page
-       (1,024 bytes read back from video memory, which no caller holds) at $5400. Measured in a recording of
-       the original (power-on to the title, $7F:5400-$7F:57FF at every 40th frame from the title on): those
-       1,024 bytes are 0 there, as the opening story leaves that page; the waves are the only reader. */
-    for (int i = 0; i < 64 * 64; i++)
-        g.unpacked[0x5800 + i] = mode7_pixels[i];
-    for (int i = 0; i < 32 * 32; i++)
-        g.unpacked[0x5000 + i] = map_words[2 * i];
-    memset(&g.unpacked[0x5400], 0, 32 * 32);
     mode7_outside = 1;
 }
 
@@ -645,24 +573,7 @@ static int16_t mode7_scaled_fx(int16_t element, int32_t scale_fx)
     return (int16_t)(uint16_t)((uint64_t)product >> 16);
 }
 
-/* ---- the NMI's uploads ---- */
-
-/* how far the address steps after each word, from a queue record's step
-   byte (bits 0-1: 1, 32, 128, 128; bit 7: after the high byte) */
-uint16_t vram_step(uint8_t step_byte)
-{
-    static const uint16_t steps[4] = { 1, 32, 128, 128 };
-
-    if (!(step_byte & 0x80)) {
-        static int told;
-
-        if (!told) {
-            told = 1;
-            fprintf(stderr, "video: a word write that steps after its low byte (%02X); taken as after the high byte\n", step_byte);
-        }
-    }
-    return steps[step_byte & 3];
-}
+/* ---- what goes to the picture at each frame's end ---- */
 
 void video_vblank(void)
 {
@@ -673,35 +584,14 @@ void video_vblank(void)
         memcpy(shown_anchor, OamSpriteAnchors(), g.sprite_count * sizeof shown_anchor[0]);
         memcpy(shown_anchor_fx, OamSpriteAnchorsFx(), g.sprite_count * sizeof shown_anchor_fx[0]);
         shown_count = g.sprite_count;
-        if (g.vram_queue_pending) {
-            for (int i = 0; i < g.vram_queue_count; i++) {
-                const VramQueueEntry *c = &g.vram_queue[i];
-
-                vram_write_stepped(c->to, c->from, c->bytes / 2u, vram_step(c->step));
-            }
-            g.vram_queue_count = 0;
-            g.vram_queue_pending = 0;
-        }
         LayersCopyToVram();
     }
     VramListsUpload();
-    if (g.tile_blocks_pending) {
-        for (unsigned i = 0; i < g.tile_blocks_count; i++) {
-            const TileBlock *t = &g.tile_blocks[i];
-
-            write_words(t->to, &t->words[0], 2);
-            write_words((uint16_t)(t->to + 32), &t->words[2], 2);
-        }
-        g.tile_blocks_count = 0;
-        g.tile_blocks_pending = 0;
-    }
-    VramWordsUpload();
     if (g.text_map_upload) {
         g.text_map_upload = 0;
-        write_words(g.text_upload_to, g.text_map, g.text_upload_bytes / 2u < 1024 ? g.text_upload_bytes / 2u : 1024);
+        text_map_send(g.text_upload_bytes / 2u);
     }
     TextBufferPartsUpload();
-    VramUploadByNumber();
     if (g.palette_upload) {
         g.palette_upload = 0;
         between_palette_write(0, 256, g.palette);
@@ -709,10 +599,6 @@ void video_vblank(void)
             between_palette_write(256, 16u * (slots_count() - SLOTS_STD), g.palette + 256);
     }
     g.uploads_held = 0;                 /* the NMI clears it each frame */
-    /* the NMI points channels 4-7 that are on at their tables' places */
-    for (int ch = 4; ch < 8; ch++)
-        if (g.line_effects_on >> ch & 1)
-            g.line_channel[ch].table_at = g.line_table_at[ch - 4];
 }
 
 /* ---- the picture ---- */
@@ -742,9 +628,6 @@ static int video_tile_bpp(int layer)
 
 /* The object a layer's map and tiles are (g.bg_map, g.bg_tiles); one no screen
    of the record uses is reported once and the layer left off. */
-static const int32_t map_rows[VIDEO_MAP_KINDS] = {        /* each video map's rows, as made (video_init) */
-    [VIDEO_MAP_BACK] = 32, [VIDEO_MAP_FRONT] = 32, [VIDEO_MAP_TEXT] = 32, [VIDEO_MAP_BACK_TALL] = 64,
-};
 
 static int layer_objects(int layer, nshvc_tiles *t, nshvc_map *m)
 {
@@ -1182,7 +1065,11 @@ void video_draw(void)
        a still screen the origin's dx and dy across and down (the sprite list as the game left it is kept) */
     int32_t sprite_dx = view.dx, sprite_dy = scr.origin_y;
 
-    if (getenv("ALADDIN_DEV_NO_PLAYER") && !no_sprites()) {
+    static int dev_no_player = -1;      /* ALADDIN_DEV_NO_PLAYER, read once: this runs every picture */
+
+    if (dev_no_player < 0)
+        dev_no_player = getenv("ALADDIN_DEV_NO_PLAYER") != NULL;
+    if (dev_no_player && !no_sprites()) {
         uint32_t kept = 0;      /* the developer's: every sprite but the player's (actor 0), to take Aladdin's pictures by difference */
 
         for (uint32_t i = 0; i < shown_count; i++) {

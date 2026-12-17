@@ -8,19 +8,10 @@
 #include "audio/sound.h"
 #include "data/kinds_b_tables.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left; then the pieces left to spawn */
-    uint8_t unused_41;          /* +$41 */
-    uint8_t carrying;           /* +$42: the carry count (its wait's ride test runs while it is nonzero) */
-    uint8_t carries;            /* +$43: nonzero, Aladdin rides it this frame (ActorTestCarries) */
-    uint8_t between[OWN_4C - OWN_44];
-    uint8_t test_box;           /* +$4C: the ride test's box */
-    uint8_t piece_kind;         /* +$4D: the pieces' kind (ActorSpawnLookWait) */
-} K43Own;
-
-static inline K43Own *k43(Actor *a) { return (K43Own *)a->own.bytes; }
+/* its own bytes (own.k43); whether Aladdin rides it this frame and the
+   ride test's box are own.carry's (rides, box), the pieces' kind
+   own.point's spawn_kind (ActorSpawnLookWait) */
+static inline Kind43Own *k43(Actor *a) { return &a->own.k43; }
 
 enum { WAIT_RIDE = ACTOR_RESUME_OWN, RIDDEN, BREAK, SPAWN, RISE, STAY };
 
@@ -46,7 +37,7 @@ enum { WAIT_RIDE = ACTOR_RESUME_OWN, RIDDEN, BREAK, SPAWN, RISE, STAY };
  */
 int Kind43Start(Actor *a)
 {
-    K43Own *k = k43(a);
+    Kind43Own *k = k43(a);
     uint8_t way = a->spawn_byte;
     int r;
 
@@ -56,12 +47,12 @@ int Kind43Start(Actor *a)
         a->flags |= 0x90;
         a->facing = 0;
         a->flip = 0;
-        k->carries = 0;
+        a->own.carry.rides = 0;
         a->probes = k43_probes();
         switch ((uint8_t)(way << 1)) {
         case 0: case 2: case 4:
             k->carrying = 0x18;
-            k->test_box = k43_carry_box(way);
+            a->own.carry.box = k43_carry_box(way);
             AnimStart(a, k43_anim(way));
             a->resume = WAIT_RIDE;
             return 1;
@@ -82,7 +73,7 @@ int Kind43Start(Actor *a)
     case ACTOR_START_SECOND:
         return ActorEndPlaced(a);
     case WAIT_RIDE:
-        if (k->carries)
+        if (a->own.carry.rides)
             a->resume = RIDDEN;
         return 1;
     case RIDDEN:
@@ -91,7 +82,7 @@ int Kind43Start(Actor *a)
         SoundQueueAdd(0x1A);
         AnimStart(a, (uint8_t)(k43_anim(way) + 1));
         k->frames = 0x15;
-        k->carries = 0;
+        a->own.carry.rides = 0;
         a->resume = BREAK;
         return 1;
     case BREAK:
@@ -100,7 +91,7 @@ int Kind43Start(Actor *a)
         k->frames = k43_pieces(way);
         a->spawn_at = k43_first_spawn_at(way);
         a->spawn_byte = PIECE_WAY;
-        k->piece_kind = a->kind;
+        a->own.point.spawn_kind = a->kind;
         a->resume = SPAWN;
         __attribute__((fallthrough));   /* the first piece in the same frame */
     case SPAWN:

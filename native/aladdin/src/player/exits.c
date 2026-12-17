@@ -63,7 +63,7 @@ static int escort_exit(Actor *a)
         ActorSpeedXSetAccel(a, 0x16, 0x45);
     g.view_edge_rule = 0x04;
     PlayerMoveStart(a, 0x00);
-    POSE_FRAMES(a) = 0x20;
+    a->own.player.pose_frames = 0x20;
     return next_frame(a, P_ESCORT_WALK);
 }
 
@@ -71,7 +71,7 @@ static int escort_walk(Actor *a)
 {
     ActorAccelerateX(a);
     ActorMoveX(a);
-    if (--POSE_FRAMES(a))
+    if (--a->own.player.pose_frames)
         return 1;
     fade_start();
     return next_frame(a, P_ESCORT_FADE);

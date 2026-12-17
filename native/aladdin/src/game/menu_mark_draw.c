@@ -6,8 +6,12 @@
 #include "game/game.h"
 #include "system/state.h"
 
-/* the mark's tile words, cell by cell (menu_mark_cells) */
-static const uint16_t mark_tiles[MENU_MARK_CELLS] = { 0x207E, 0x2802, 0x2003, 0x2004, 0x2812, 0x2013, 0x2014 };
+/* the mark's cells, by menu_mark_cells: all in front */
+static const TextCell mark_cells[MENU_MARK_CELLS] = {
+    { .tile = 0x7E, .priority = 1 }, { .tile = 0x02, .palette = 2, .priority = 1 }, { .tile = 0x03, .priority = 1 },
+    { .tile = 0x04, .priority = 1 }, { .tile = 0x12, .palette = 2, .priority = 1 }, { .tile = 0x13, .priority = 1 },
+    { .tile = 0x14, .priority = 1 }
+};
 
 /*
  * @routine 81:EF39 MenuMarkDraw
@@ -19,7 +23,7 @@ void MenuMarkDraw(uint16_t place)
     unsigned i;
 
     for (i = 0; i < MENU_MARK_CELLS; i++)
-        g.text_map[place + menu_mark_cells[i]] = mark_tiles[i];
+        g.text_map[place + menu_mark_cells[i]] = mark_cells[i];
 }
 
 /*

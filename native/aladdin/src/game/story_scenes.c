@@ -29,7 +29,6 @@
 #define END_SCENE_WAIT 0x40
 #define FIGURES_FIRST 1             /* scene 5's actors: entries 1-5 */
 #define FIGURES_LAST 5
-#define MODE7_SCENE_ROW_FLAG 0x20
 #define MODE7_FIRST_COLOUR 0x2048
 #define IRIS_FADE_SPEED 0x18
 
@@ -101,7 +100,7 @@ static TaskRun scene4_start(Task *t)
         *at = S_WAITED;
         return task_wait(t, 1);
     }
-    Mode7ScreenSetupKept(MODE7_SCENE_ROW_FLAG);
+    video_mode7_screen_setup(MODE7_STORY);
     TaskCreate(TEXT_SLOT, 0, TASK_ENTRY_SCENE_SPIN_ZOOM);
     g.palette[0] = MODE7_FIRST_COLOUR;
     g.palette_upload++;
@@ -201,7 +200,7 @@ static void scene_screen(Task *t, uint8_t scene)
     OpeningScene s = ending_scene(scene);
 
     g.main_layers = SHOW_LAYERS;
-    NmiDisable();
+    FrameWorkOff();
     ScreenBlank();
     OamBufferClear();
     ScrollStateClear();
@@ -214,18 +213,18 @@ static void scene_screen(Task *t, uint8_t scene)
     TextLayerClear();
     g.palette[0] = 0;
     UnpackSet(0x0E);
-    VramCopyKept(0, 18);
+    VramCopy(18);
     PaletteLoad(0x31);
     if (s.gfx_set) {
         UnpackSet(s.gfx_set);
-        VramCopyKept(1, 0);
-        VramCopyKept(1, 0x4D / 7);
-        VramCopyKept(1, s.copy);
+        VramCopy2(0);
+        VramCopy2(0x4D / 7);
+        VramCopy2(s.copy);
         PaletteLoad(s.palette);
         t->own.ending_story.end_sound = 0;
         t->own.ending_story.end_wait = 0;
     }
-    NmiEnable();
+    FrameWorkOn();
 }
 
 enum { E_START, E_WAITED, E_DARK, E_SCENE, E_RUN, E_END_WAIT, E_SCENE_DARK, E_IRIS };
@@ -260,7 +259,7 @@ TaskRun EndingStory(Task *t)
             r = Wait64Frames(t);
             if (r != TASK_GOES_ON)
                 return r;
-            NmiDisable();
+            FrameWorkOff();
             ScreenBlank();
             ScrollStateClear();
             OamBufferClear();
@@ -271,7 +270,7 @@ TaskRun EndingStory(Task *t)
             UnpackSet(1);
             VramCopy(0);
             PaletteLoad(0x5A);
-            NmiEnable();
+            FrameWorkOn();
             t->param = 0;
             *at = E_SCENE;
             /* fall through */

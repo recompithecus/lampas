@@ -16,11 +16,7 @@
 #include "system/task.h"
 #include "video/view.h"
 
-#define DIVING(a) ((a)->own.bytes[OWN_41])     /* +$41: nonzero, tilted to dive (move 3) */
-#define CLIMBING(a) ((a)->own.bytes[OWN_42])   /* +$42: nonzero, tilted to climb (move 1) */
-#define TILTED(a) ((a)->own.bytes[OWN_43])     /* +$43: CarpetTilt's answer */
-#define SPED_UP(a) ((a)->own.bytes[OWN_44])    /* +$44: nonzero, it has sped up to cruise (direction 9) */
-#define SLOWED(a) ((a)->own.bytes[OWN_45])     /* +$45: nonzero, it has slowed to cruise (direction 8) */
+/* its own bytes are a->own.carpet (CarpetOwn, kind_own.h): diving, climbing, tilted, sped_up, slowed */
 
 #define DIR_SLOWER 0x08
 #define DIR_FASTER 0x09
@@ -69,13 +65,13 @@ static void cruise_set(Actor *a)
  */
 static uint8_t level_out(Actor *a)
 {
-    if (DIVING(a)) {
-        DIVING(a) = 0;
+    if (a->own.carpet.diving) {
+        a->own.carpet.diving = 0;
         PlayerMoveStart(a, 0x04);
         return 0xFF;
     }
-    if (CLIMBING(a)) {
-        CLIMBING(a) = 0;
+    if (a->own.carpet.climbing) {
+        a->own.carpet.climbing = 0;
         PlayerMoveStart(a, 0x02);
         return 0xFF;
     }
@@ -95,15 +91,15 @@ static uint8_t tilt(Actor *a)
     if (!t)
         return level_out(a);
     if (!(t & 0x80)) {
-        if (!DIVING(a)) {
-            DIVING(a)++;
-            CLIMBING(a) = 0;
+        if (!a->own.carpet.diving) {
+            a->own.carpet.diving++;
+            a->own.carpet.climbing = 0;
             PlayerMoveStart(a, 0x03);
             return 0xFF;
         }
-    } else if (!CLIMBING(a)) {
-        CLIMBING(a)++;
-        DIVING(a) = 0;
+    } else if (!a->own.carpet.climbing) {
+        a->own.carpet.climbing++;
+        a->own.carpet.diving = 0;
         PlayerMoveStart(a, 0x01);
     }
     return 0x01;
@@ -174,7 +170,7 @@ static void cruise_x(Actor *a)
     uint16_t top = 0x0300;
 
     if (!first_ride(a)) {
-        if (SPED_UP(a) && SLOWED(a)) {
+        if (a->own.carpet.sped_up && a->own.carpet.slowed) {
             a->facing = DIR_NEITHER;
             return;
         }
@@ -182,10 +178,10 @@ static void cruise_x(Actor *a)
     }
     if (speed_word(a->speed_x) >= top) {
         a->facing = DIR_SLOWER;
-        SLOWED(a) = DIR_SLOWER;
+        a->own.carpet.slowed = DIR_SLOWER;
     } else {
         a->facing = DIR_FASTER;
-        SPED_UP(a) = DIR_FASTER;
+        a->own.carpet.sped_up = DIR_FASTER;
     }
 }
 
@@ -244,10 +240,10 @@ static int carpet_start(Actor *a)
     if (a->spawn_byte == 0x02)
         return PlayerGoTo(a, PLAYER_AT_ENDING_RIDE);
     a->flags = 0xD0;
-    a->own.bytes[OWN_0A] = 0x40;
+    a->own.head.unread = 0x40;
     a->own_pictures = player_carpet_pictures(); /* his picture list (+$29) */
-    CLIMBING(a) = 0;
-    TILTED(a) = 0;
+    a->own.carpet.climbing = 0;
+    a->own.carpet.tilted = 0;
     a->redraw = 0xFF;
     g.player_box_wanted = 0x11;
     PlayerBoxSet(a, 0x11);
@@ -255,17 +251,17 @@ static int carpet_start(Actor *a)
         TaskCreate(2, 0, TASK_ENTRY_TEXT_BLINK);
     g.player_flags &= 0x7F;
     g.sub_layers |= 0x10;
-    SPED_UP(a) = 0;
-    SLOWED(a) = 0;
+    a->own.carpet.sped_up = 0;
+    a->own.carpet.slowed = 0;
     a->facing = 0;
     a->flip = 0;
     ActorStopY(a);
     if (first_ride(a)) {
         a->speed_x = 0x03E0;
-        WAIT_FRAMES(a) = 0x7F;
+        a->own.player.wait_frames = 0x7F;
     } else {
         a->speed_x = 0x0300;
-        WAIT_FRAMES(a) = 0x35;
+        a->own.player.wait_frames = 0x35;
     }
     PlayerMoveStart(a, 0x00);
     a->resume = P_CARPET_FLY_IN;
@@ -275,7 +271,7 @@ static int carpet_start(Actor *a)
 static int fly_in(Actor *a)
 {
     ActorMoveX(a);
-    if (--WAIT_FRAMES(a))
+    if (--a->own.player.wait_frames)
         return 1;
     a->speed_x = (int32_t)((uint32_t)a->speed_x & ~0xFFu);
     if (g.level != LEVEL_TALK && g.level != LEVEL_TALK_2) {
@@ -320,12 +316,12 @@ static bool wall_hurt(Actor *a)
  */
 static int steer(Actor *a)
 {
-    SPED_UP(a) = 0;
-    SLOWED(a) = 0;
-    TILTED(a) = tilt(a);
+    a->own.carpet.sped_up = 0;
+    a->own.carpet.slowed = 0;
+    a->own.carpet.tilted = tilt(a);
     steer_x(a);
     speed_x_limit(a);
-    if (!TILTED(a)) {
+    if (!a->own.carpet.tilted) {
         frame_end(a);
     } else {
         steer_y(a);
@@ -350,7 +346,7 @@ static int carpet_frame(Actor *a)
     AnimStep(a);
     if (first_ride(a) && view_pos(x_pixels(a)) < 0x1E00 && wall_hurt(a))
         return PlayerGoTo(a, P_CARPET_CRASH);
-    dir = carpet_direction(pad_dirs() & 0x0F);
+    dir = carpet_direction(directions_held());
     if (!(dir & 0x80)) {
         a->facing = dir;
         return steer(a);

@@ -4,11 +4,11 @@
  * native game (native/aladdin on nativeshvc). The code ships inside the
  * builder, built with none of the cartridge's data in it; the data comes
  * from the player's ROM, checked by MD5: the No-Intro dump of Aladdin (USA).
- * The build carries the bytes the game reads (native/aladdin/tools/
- * assets.csv) as cart.dat: an image of the ROM with each range at its offset
- * and nothing where the ROM's code was; and the level select's pictures,
- * level_pictures.dat, which the build's own game makes from cart.dat with
- * its own loader (docs/aladdin/native/LEVELSELECT.md). The result needs no
+ * The build carries the game's data as game.dat: its tables decoded and its
+ * streams, made from the ROM by the game's own converter (native/aladdin/
+ * tools/convert); and the level select's pictures, level_pictures.dat, which
+ * the build's own game makes from game.dat with its own loader
+ * (docs/aladdin/native/LEVELSELECT.md). The result needs no
  * ROM once built. It is for the system the builder runs on (macOS: the Mac;
  * Windows: Windows; Linux: Linux).
  *
@@ -70,9 +70,9 @@ int rb_build(const rb_job *job, rb_progress cb, void *ctx, volatile int *cancel,
 void rb_output_path(const rb_job *job, char *out, size_t n);
 
 /* ---- the game's data (aladdin.c) ------------------------------------------------- */
-/* cart.dat from the ROM (RB_ROM_SIZE bytes, No-Intro's), the same for every
+/* game.dat from the ROM (RB_ROM_SIZE bytes, No-Intro's), the same for every
  * system: malloc'd, its size in *n; NULL with the reason in err. */
-uint8_t *rb_cart(const uint8_t *rom, size_t *n, char *err, size_t errlen);
+uint8_t *rb_game_data(const uint8_t *rom, size_t *n, char *err, size_t errlen);
 
 /* ---- supplied by each front end -------------------------------------------------- */
 /* where a piece shipped inside the builder is: "game" (the game for this

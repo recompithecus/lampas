@@ -9,14 +9,7 @@
 #include "actor/actor_own.h"
 #include "data/kinds_e_tables.h"
 
-/* its own bytes: part 0's +$40 and +$41 */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t face;               /* +$40: part 0's facing, flipped each step; then the frames left of its sink */
-    uint8_t steps;              /* +$41: part 0's steps left */
-} Kind2EOwn;
-
-static inline Kind2EOwn *own(Actor *a) { return (Kind2EOwn *)a->own.bytes; }
+static inline Kind2EOwn *own(Actor *a) { return &a->own.k2e; }
 
 enum {
     STAY = ACTOR_RESUME_OWN,

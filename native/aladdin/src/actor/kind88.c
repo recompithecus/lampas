@@ -10,8 +10,7 @@
 
 #define FLOOR_Y 0x0100          /* the y pixels it rests at */
 
-#define FLOOR OWN_40            /* +$40 (word): the y pixels it rests at */
-#define COURSE OWN_42           /* +$42: the course it was sent on */
+/* its own bytes are own.k88 (kind_own.h): the y pixels it rests at and the course it was sent on */
 
 enum { REST = ACTOR_RESUME_OWN, UP, DOWN, SIDE };
 
@@ -19,20 +18,19 @@ int Kind89Start(Actor *a);
 
 static void set_floor(Actor *a)
 {
-    a->own.bytes[FLOOR] = (uint8_t)FLOOR_Y;
-    a->own.bytes[FLOOR + 1] = (uint8_t)(FLOOR_Y >> 8);
+    a->own.k88.floor = FLOOR_Y;
 }
 
 static uint16_t floor_y(const Actor *a)
 {
-    return (uint16_t)(a->own.bytes[FLOOR] | a->own.bytes[FLOOR + 1] << 8);
+    return a->own.k88.floor;
 }
 
 /* sent again as long as g.riser_send is set: up on its course's motion; else at rest */
 static int send_or_rest(Actor *a)
 {
     if (g.riser_send) {
-        a->own.bytes[COURSE] = g.riser_course;
+        a->own.k88.course = g.riser_course;
         ActorMotionPreset(a, riser_up(g.riser_course));
         a->resume = UP;
         return 1;
@@ -68,7 +66,7 @@ int Kind88Start(Actor *a)
         ActorYHistoryPush(a);
         if (pixels(a->y) >= floor_y(a))
             return 1;
-        ActorMotionPreset(a, riser_down(a->own.bytes[COURSE]));
+        ActorMotionPreset(a, riser_down(a->own.k88.course));
         a->resume = DOWN;
         return 1;
     case DOWN:
@@ -107,7 +105,7 @@ int RiserFuture(int16_t *out, int n)
             ActorFlyAgainst(&c);
             out[k++] = (int16_t)(uint16_t)((uint16_t)(c.y >> 8) - 0x0100);
             if (pixels(c.y) < floor_y(&c)) {
-                ActorMotionPreset(&c, riser_down(c.own.bytes[COURSE]));
+                ActorMotionPreset(&c, riser_down(c.own.k88.course));
                 c.resume = DOWN;
             }
             break;
@@ -117,7 +115,7 @@ int RiserFuture(int16_t *out, int n)
             if (pixels(c.y) >= floor_y(&c)) {
                 if (!g.riser_send)
                     return k;
-                c.own.bytes[COURSE] = g.riser_course;
+                c.own.k88.course = g.riser_course;
                 ActorMotionPreset(&c, riser_up(g.riser_course));
                 c.resume = UP;
             }
@@ -125,7 +123,7 @@ int RiserFuture(int16_t *out, int n)
         default:                        /* REST: sent again, or at rest unsent (nothing more is pushed) */
             if (!g.riser_send)
                 return k;
-            c.own.bytes[COURSE] = g.riser_course;
+            c.own.k88.course = g.riser_course;
             ActorMotionPreset(&c, riser_up(g.riser_course));
             c.resume = UP;
             break;

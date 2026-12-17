@@ -112,7 +112,7 @@ Choice analysed:
 
 **Chosen: B, made once when the game is built (Jeff, 2026-11-23: "generate them on Build, they're one time and we don't need to dynamically
 update them all the time").** `tools/make_pictures.sh` runs the built game headless with `ALADDIN_MAKE_PICTURES=FILE`: at update 1 it composes the
-19 levels (`LevelPicture`, 0.7 s in all) and writes `level_pictures.dat` into the assets folder, next to `cart.dat`, which the build packages. The
+19 levels (`LevelPicture`, 0.7 s in all) and writes `level_pictures.dat` into the assets folder, next to `game.dat`, which the build packages. The
 game only reads that file (`video/level_pictures.c`); it never loads a level at the screen, so the title is never disturbed. The file: "LPIC",
 version 1, count 19, 96, 72, then per level its number and 96 x 72 pixels (0xAARRGGBB), then FNV-1a 32 of all before; 525,412 bytes; read whole or
 refused. Costs: the picture is the level's **scenery** at its start (both scroll layers), without Aladdin, the enemies or the status line; the

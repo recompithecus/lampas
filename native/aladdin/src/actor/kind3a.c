@@ -18,18 +18,7 @@
 #define K3A_BOX_RIGHT 0x14      /* g.camera_window while he is held facing right */
 #define K3A_BOX_LEFT 0x1E       /* and facing left */
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t shown;              /* +$40: the frame it last gave Aladdin a picture for ($FF: none) */
-    uint8_t unused41;
-    uint8_t set;                /* +$42: set to 1 at its start; nothing reads it */
-    uint8_t let_go;             /* +$43: frames left of its pause after letting him go */
-} Kind3AOwn;
-
-_Static_assert(sizeof(Kind3AOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind3AOwn *own(Actor *a) { return (Kind3AOwn *)a->own.bytes; }
+static Kind3AOwn *own(Actor *a) { return &a->own.k3a; }
 
 enum {
     FREE = ACTOR_RESUME_OWN,    /* each frame until he comes into its zone */

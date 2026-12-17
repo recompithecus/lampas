@@ -1,116 +1,187 @@
+
 /*
- * kinds_e_tables.c: the places of the tables kinds E's actors read
- * (kinds_e_tables.h).
+ * kinds_e_tables.c: the tables kinds E's actors read (kinds_e_tables.h),
+ * decoded once from the cartridge (kinds_e_tables_decode, at data_load).
  *
- * Banks are the ones the traces read (build/aladdin/box/<script>/rommap.bin,
- * through tools/aladdin/codemap.py), not the record's comments where they
- * differ: the kinds run with the data bank the actor loop leaves, $80.
+ * All are in bank $80, the data bank the actor loop leaves, as the traces
+ * read them (build/aladdin/box/<script>/rommap.bin, through
+ * tools/aladdin/codemap.py), not the record's comments where they differ.
+ * A table the game indexes with a byte is decoded for every value a byte can
+ * hold, so an index past the table's real entries gives the bytes that
+ * follow it, as the original read them.
  */
 #include "data/kinds_e_tables.h"
-#include "data/data_internal.h"
+#include "data/pool.h"
+#include "data/store.h"
 
-static uint16_t at16(uint8_t bank, uint16_t addr) { return cart16(cart_offset(bank, addr)); }
-static DataRef ref(uint8_t bank, uint16_t addr) { DataRef r = { cart_offset(bank, addr) }; return r; }
+/* the chain: the speeds a stream starts with by the actor's flip (words 0
+   and 1), the streams by number, the slides' targets in rows 0-7 (each
+   row's word the offset of its places), the slides' steps, the followers'
+   waits and the sweep's x steps */
+#define STREAM_WORDS 2
 
-/* ---- picture lists: ActorPictureQueue reads (word at +$29) and the list
-   that word names with the data bank the actor loop leaves. The record says
-   DB = $81 there; the traces read $80:8909-$80:890A as data (194 scripts)
-   and $81:8909 never (code only), so the bank is $80. Those bytes are code
-   the game also reads as data, which cart.dat leaves out until that is
-   settled (data/NOTES): until then the word reads 0. ---- */
+#define SLIDE_ROWS 8
 
-DataRef k21_pictures(void) { return ref(0x80, 0x8909); }
-DataRef k98_pictures(void) { return ref(0x80, 0x891B); }
-DataRef k5a_pictures(void) { return ref(0x80, 0x8915); }   /* the traces read $80:8915 as data */
-DataRef k8f_pictures(void) { return ref(0x80, 0x890B); }   /* the traces read $80:890B as data, $81:890B never */   /* the traces read $80:891B as data, $81:891B never */
+#define SLIDE_STEPS 1024
 
-/* ---- kind $2E: the offsets at $80:D152 (x) and $80:D160 (y), words by
-   Aladdin's frame times 2 (the record's comment says bank $83: the traces
-   read $80:D152-$80:D16F as data, and $83:D152 on is code) ---- */
+/* the picture lists (an actor's +$29). The record says DB = $81 for
+   ActorPictureQueue; the traces read $80:8909 on as data and $81:8909 never
+   (code only). Those bytes are code the game also reads as data, which
+   game.dat leaves out until that is settled (data/NOTES): until then the
+   words read 0. */
+static DataRef k21_picture_list, k98_picture_list, k5a_picture_list, k8f_picture_list, k73_picture_list;
 
-uint16_t k2e_beside_x(uint8_t at) { return at16(0x80, (uint16_t)(0xD152 + at)); }
-uint16_t k2e_beside_y(uint8_t at) { return at16(0x80, (uint16_t)(0xD160 + at)); }
+/* the probe lists (an actor's +$16) */
+static DataRef k31_probe_list, k98_probe_list, k54_probe_list, k55_probe_list, k56_probe_list;
 
-/* ---- kind $35: the set gems' bits, words at $80:D1B6 read at the digit's
-   byte offset (the record's comment says bank $80; the traces read
-   $80:D1B6 on as data, $83:D1B6 is code) ---- */
+/* kind $2E: part 2's offsets beside Aladdin by his frame times 2 */
+static uint16_t k2e_beside_xs[256], k2e_beside_ys[256];
 
-uint16_t k35_set_bit(uint8_t at) { return at16(0x80, (uint16_t)(0xD1B6 + at)); }
+/* kind $35: the set gems' bits by the digit's byte offset */
+static uint16_t k35_set_bits[256];
 
-/* ---- probe lists: the map's probes read them with the data bank the
-   kinds run with, $80 (the traces read $80:D18B on as data) ---- */
+/* kind $3B's track: the pixels ahead (x then y, 4 bytes a direction), the
+   direction after a turn, and a spot's direction out and turn */
+static uint16_t k3b_ahead_xs[256], k3b_ahead_ys[256];
 
-DataRef k31_probes(void) { return ref(0x80, 0xD18B); }
-DataRef k98_probes(void) { return ref(0x80, 0xD90A); }
-DataRef k54_probes(void) { return ref(0x80, 0xD3A4); }
-DataRef k55_probes(void) { return ref(0x80, 0xD3AC); }
-DataRef k56_probes(void) { return ref(0x80, 0xD3B4); }
+static uint8_t k3b_turns[256], k3b_spot_dirs[256], k3b_spot_turns[256];
 
-/* ---- kind $3B's track: $80:D222 (words, x then y, 4 bytes a direction),
-   $80:D232, $80:D23A, $80:D242 (bytes); the traces read them in bank $80 ---- */
+/* kind $2A: the leaper's reach, the pacer's speeds and first paces */
+static uint8_t k2a_reaches[256], k2a_legs[256];
 
-static uint8_t at8(uint8_t bank, uint16_t addr) { return cart8(cart_offset(bank, addr)); }
+static uint16_t k2a_speeds[256];
 
-uint16_t k3b_ahead_x(uint8_t at) { return at16(0x80, (uint16_t)(0xD222 + at)); }
-uint16_t k3b_ahead_y(uint8_t at) { return at16(0x80, (uint16_t)(0xD224 + at)); }
-uint8_t k3b_turn(uint8_t at) { return at8(0x80, (uint16_t)(0xD232 + at)); }
-uint8_t k3b_spot_dir(uint8_t at) { return at8(0x80, (uint16_t)(0xD23A + at)); }
-uint8_t k3b_spot_turn(uint8_t at) { return at8(0x80, (uint16_t)(0xD242 + at)); }
+/* kinds $54 and $55: their speeds up and across by +$07 bits 0-1 */
+static uint8_t k54_rises[256], k55_acrosses[256];
 
-/* ---- kind $2A: $80:D0A2 (bytes by +$07), $80:D0A4 (words), $80:D0B0
-   (bytes); the traces read them in bank $80 ---- */
+/* kind $97: its windows (a low and a high word each). No trace reads them
+   (no script meets kind $97); bank $80 is the data bank the actor loop runs
+   every kind with. */
+static uint16_t k97_windows[256];
 
-uint8_t k2a_reach(uint8_t at) { return at8(0x80, (uint16_t)(0xD0A2 + at)); }
-uint16_t k2a_speed(uint8_t at) { return at16(0x80, (uint16_t)(0xD0A4 + at)); }
-uint8_t k2a_leg(uint8_t variant) { return at8(0x80, (uint16_t)(0xD0B0 + variant)); }
+/* kind $28: its wave, $24 signed bytes */
+static uint8_t k28_waves[256];
 
-/* ---- kinds $54 and $55: $80:D3A8 and $80:D3B0, bytes by +$07 bits 0-1
-   (the traces read $80:D3A4-$80:D3B3 as data) ---- */
+/* kind $94's sparks: x and y byte pairs */
+static uint8_t k94_sparks_x[256], k94_sparks_y[256];
 
-uint8_t k54_rise(uint8_t way) { return at8(0x80, (uint16_t)(0xD3A8 + way)); }
-uint8_t k55_across(uint8_t way) { return at8(0x80, (uint16_t)(0xD3B0 + way)); }
+/* kind $A8: its delays; kind $58: its first legs and directions */
+static uint8_t k_a8_delays[256], k58_legs[256], k58_directions[256];
 
-/* ---- kind $97: words at $80:D8FE-$80:D909. No trace reads them (no
-   script meets kind $97); bank $80 is the data bank the actor loop runs
-   every kind with, as the traces show for the other kinds' tables ---- */
+/* kind $73: its touch offsets by pose (x then y, 4 bytes a pose) */
+static int16_t k73_touch_dxs[256], k73_touch_dys[256];
 
-uint16_t k97_window(uint8_t at) { return at16(0x80, (uint16_t)(0xD8FE + at)); }
+static uint16_t stream_speeds[256][STREAM_WORDS];
 
-/* ---- kind $28: its wave, $24 signed bytes at $80:D07A (the traces read
-   them in bank $80) ---- */
+static DataRef stream_refs[256];
 
-uint8_t k28_wave(uint8_t at) { return at8(0x80, (uint16_t)(0xD07A + at)); }
+/* the paths the streams are: a next run is named by its place here, 0 none */
+static uint32_t path_bytes;
 
-/* ---- kind $94's sparks: byte pairs at $80:D87C (the traces read them in
-   bank $80) ---- */
+static uint8_t *paths;
 
-uint8_t k94_spark_x(uint8_t at) { return at8(0x80, (uint16_t)(0xD87C + at)); }
-uint8_t k94_spark_y(uint8_t at) { return at8(0x80, (uint16_t)(0xD87D + at)); }
+static uint16_t slide_targets[SLIDE_ROWS][256];
 
-/* ---- kind $A8: bytes by +$07 at $80:D9A6 (the traces read them in bank
-   $80) ---- */
+static uint16_t slide_steps[SLIDE_STEPS];
 
-uint8_t k_a8_delay(uint8_t at) { return at8(0x80, (uint16_t)(0xD9A6 + at)); }
+static uint8_t follow_waits[256];
 
-/* ---- kind $58: bytes by +$07 at $80:D3C4 and $80:D3CA (the traces read
-   them in bank $80) ---- */
+static uint16_t sweep_steps[256];
 
-uint8_t k58_leg(uint8_t at) { return at8(0x80, (uint16_t)(0xD3C4 + at)); }
-uint8_t k58_direction(uint8_t at) { return at8(0x80, (uint16_t)(0xD3CA + at)); }
+/* ---- picture lists ---- */
 
-/* ---- kind $73: its picture list's word $80:8919 and its touch offsets
-   (words, x then y, 4 bytes a pose) at $80:D7B6 (the traces read them in
-   bank $80) ---- */
+DataRef k21_pictures(void) { return k21_picture_list; }
 
-DataRef k73_pictures(void) { return ref(0x80, 0x8919); }
-int16_t k73_touch_dx(uint8_t pose) { return (int16_t)at16(0x80, (uint16_t)(0xD7B6 + pose)); }
-int16_t k73_touch_dy(uint8_t pose) { return (int16_t)at16(0x80, (uint16_t)(0xD7B8 + pose)); }
+DataRef k98_pictures(void) { return k98_picture_list; }
 
-/* ---- a path: its lists are in the bank its start entry names; an address
-   in one is in that bank ---- */
+DataRef k5a_pictures(void) { return k5a_picture_list; }
 
-uint16_t path_word(DataRef r, unsigned off) { return cart16(r.at + off); }
-uint8_t path_byte(DataRef r, unsigned off) { return cart8(r.at + off); }
+DataRef k8f_pictures(void) { return k8f_picture_list; }
+
+/* ---- kind $2E ---- */
+
+uint16_t k2e_beside_x(uint8_t at) { return k2e_beside_xs[at]; }
+
+uint16_t k2e_beside_y(uint8_t at) { return k2e_beside_ys[at]; }
+
+/* ---- kind $35 ---- */
+
+uint16_t k35_set_bit(uint8_t at) { return k35_set_bits[at]; }
+
+/* ---- probe lists ---- */
+
+DataRef k31_probes(void) { return k31_probe_list; }
+
+DataRef k98_probes(void) { return k98_probe_list; }
+
+DataRef k54_probes(void) { return k54_probe_list; }
+
+DataRef k55_probes(void) { return k55_probe_list; }
+
+DataRef k56_probes(void) { return k56_probe_list; }
+
+/* ---- kind $3B's track ---- */
+
+uint16_t k3b_ahead_x(uint8_t at) { return k3b_ahead_xs[at]; }
+
+uint16_t k3b_ahead_y(uint8_t at) { return k3b_ahead_ys[at]; }
+
+uint8_t k3b_turn(uint8_t at) { return k3b_turns[at]; }
+
+uint8_t k3b_spot_dir(uint8_t at) { return k3b_spot_dirs[at]; }
+
+uint8_t k3b_spot_turn(uint8_t at) { return k3b_spot_turns[at]; }
+
+/* ---- kind $2A ---- */
+
+uint8_t k2a_reach(uint8_t at) { return k2a_reaches[at]; }
+
+uint16_t k2a_speed(uint8_t at) { return k2a_speeds[at]; }
+
+uint8_t k2a_leg(uint8_t variant) { return k2a_legs[variant]; }
+
+/* ---- kinds $54 and $55 ---- */
+
+uint8_t k54_rise(uint8_t way) { return k54_rises[way]; }
+
+uint8_t k55_across(uint8_t way) { return k55_acrosses[way]; }
+
+/* ---- kind $97 ---- */
+
+uint16_t k97_window(uint8_t at) { return k97_windows[at]; }
+
+/* ---- kind $28 ---- */
+
+uint8_t k28_wave(uint8_t at) { return k28_waves[at]; }
+
+/* ---- kind $94's sparks ---- */
+
+uint8_t k94_spark_x(uint8_t at) { return k94_sparks_x[at]; }
+
+uint8_t k94_spark_y(uint8_t at) { return k94_sparks_y[at]; }
+
+/* ---- kinds $A8 and $58 ---- */
+
+uint8_t k_a8_delay(uint8_t at) { return k_a8_delays[at]; }
+
+uint8_t k58_leg(uint8_t at) { return k58_legs[at]; }
+
+uint8_t k58_direction(uint8_t at) { return k58_directions[at]; }
+
+/* ---- kind $73 ---- */
+
+DataRef k73_pictures(void) { return k73_picture_list; }
+
+int16_t k73_touch_dx(uint8_t pose) { return k73_touch_dxs[pose]; }
+
+int16_t k73_touch_dy(uint8_t pose) { return k73_touch_dys[pose]; }
+
+/* ---- a path: its runs of steps, each ending in where the next run is ---- */
+
+uint8_t path_byte(DataRef r, unsigned off) { return r.at + off < path_bytes ? paths[r.at + off] : 0; }
+
+uint16_t path_word(DataRef r, unsigned off) { return (uint16_t)(path_byte(r, off) | path_byte(r, off + 1) << 8); }
+
 DataRef path_skip(DataRef r, unsigned bytes)
 {
     DataRef n = { r.at + bytes };
@@ -118,26 +189,76 @@ DataRef path_skip(DataRef r, unsigned bytes)
     return n;
 }
 
-DataRef path_at(DataRef r, uint16_t addr)
+DataRef path_at(DataRef r, uint16_t next)
 {
-    DataRef n = { (r.at & ~0x7FFFu) | (addr & 0x7FFFu) };
+    DataRef n = { next };
+
+    (void)r;
 
     return n;
 }
 
+/* ---- the chain. A stream word, slide row or step past the decoded ones
+   (no caller asks for one) is read as the original read it. ---- */
 
-/* ---- the chain: byte streams at $80:D71D (4 bytes by the actor's flip * 4) and $80:D725 (words by number, a stream's
-   address in bank $80), the slides' tables at $80:D6D3 (targets), $80:D6BA (steps) and $80:D6CB (waits), the sweep's
-   x steps at $80:D7B2 (the traces read them in bank $80) ---- */
+uint16_t stream_speed(uint8_t i, int word)
+{
+    return stream_speeds[i][word & (STREAM_WORDS - 1)];
+}
 
-uint16_t stream_speed(uint8_t i, int word) { return at16(0x80, (uint16_t)(0xD71D + i + 2 * word)); }
-DataRef stream_ref(uint8_t x) { return ref(0x80, at16(0x80, (uint16_t)(0xD725 + x))); }
+DataRef stream_ref(uint8_t x) { return stream_refs[x]; }
+
 uint16_t slide_target(uint8_t row, uint8_t index)
 {
-    uint16_t base = at16(0x80, (uint16_t)(0xD6D3 + row));
-
-    return at16(0x80, (uint16_t)(0xD6D3 + base + 2 * index));
+    return slide_targets[row % SLIDE_ROWS][index];
 }
-uint16_t slide_step_word(unsigned at) { return at16(0x80, (uint16_t)(0xD6BA + at)); }
-uint8_t follow_wait(uint8_t index) { return at8(0x80, (uint16_t)(0xD6CB + index)); }
-uint16_t sweep_step(uint8_t speed) { return at16(0x80, (uint16_t)(0xD7B2 + speed)); }
+
+uint16_t slide_step_word(unsigned at) { return slide_steps[at % SLIDE_STEPS]; }
+
+uint8_t follow_wait(uint8_t index) { return follow_waits[index]; }
+
+uint16_t sweep_step(uint8_t speed) { return sweep_steps[speed]; }
+
+/* this file's section of game.dat (store.h) */
+void kinds_e_tables_store(Store *s)
+{
+    STORE(s, k21_picture_list);
+    STORE(s, k98_picture_list);
+    STORE(s, k5a_picture_list);
+    STORE(s, k8f_picture_list);
+    STORE(s, k73_picture_list);
+    STORE(s, k31_probe_list);
+    STORE(s, k98_probe_list);
+    STORE(s, k54_probe_list);
+    STORE(s, k55_probe_list);
+    STORE(s, k56_probe_list);
+    STORE(s, k2e_beside_xs);
+    STORE(s, k2e_beside_ys);
+    STORE(s, k35_set_bits);
+    STORE(s, k3b_ahead_xs);
+    STORE(s, k3b_ahead_ys);
+    STORE(s, k3b_turns);
+    STORE(s, k3b_spot_dirs);
+    STORE(s, k3b_spot_turns);
+    STORE(s, k2a_reaches);
+    STORE(s, k2a_legs);
+    STORE(s, k2a_speeds);
+    STORE(s, k54_rises);
+    STORE(s, k55_acrosses);
+    STORE(s, k97_windows);
+    STORE(s, k28_waves);
+    STORE(s, k94_sparks_x);
+    STORE(s, k94_sparks_y);
+    STORE(s, k_a8_delays);
+    STORE(s, k58_legs);
+    STORE(s, k58_directions);
+    STORE(s, k73_touch_dxs);
+    STORE(s, k73_touch_dys);
+    STORE(s, stream_speeds);
+    STORE(s, stream_refs);
+    store_list(s, &paths, 1, &path_bytes);
+    STORE(s, slide_targets);
+    STORE(s, slide_steps);
+    STORE(s, follow_waits);
+    STORE(s, sweep_steps);
+}

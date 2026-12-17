@@ -14,33 +14,9 @@
 #define K7E_TURN_WAIT 0x20      /* frames it waits each time it turns */
 
 /* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t down;               /* +$40: 0 it moves against its vertical speed, else with it; kind $7F: +$07 * 16 */
-    uint8_t left;               /* +$41: frames left of its glide; a centre: children left to make, less one */
-    uint8_t bounce;             /* +$42: frames left of a bounce (the player held on it) */
-    uint8_t centre_x[2];        /* +$43-$44: a circler: the x it circles (pixels) */
-    uint8_t centre_y[2];        /* +$45-$46: and the y */
-    uint8_t stays;              /* +$47: nonzero: never freed out of range (a circler) */
-    uint8_t radius;             /* +$48: a circler's distance from its centre; a centre's for its children */
-    uint8_t angle_low;          /* +$49: a circler: its direction from the centre, 0-$1FF (low byte) */
-    uint8_t centre_high;        /* +$4C: its centre's index in g.actors, high byte */
-    uint8_t turn;               /* +$4D: a circler: 0 its angle counts up, 1 down */
-    uint8_t glide;              /* +$4E: frames it glides at full speed */
-    uint8_t next;               /* +$4F: a centre: the entry of the angles its next child starts at */
-    uint8_t angle_high;         /* +$4A */
-    uint8_t centre_low;         /* +$4B: its centre's index in g.actors, low byte */
-} Kind7EOwn;
+static Kind7EOwn *own(Actor *a) { return &a->own.k7e; }
 
-_Static_assert(sizeof(Kind7EOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind7EOwn *own(Actor *a) { return (Kind7EOwn *)a->own.bytes; }
-
-static uint16_t word(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
-static void set_word(uint8_t *b, uint16_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); }
-static uint16_t angle(Kind7EOwn *o) { return (uint16_t)(o->angle_low | o->angle_high << 8); }
-static void set_angle(Kind7EOwn *o, uint16_t v) { o->angle_low = (uint8_t)v; o->angle_high = (uint8_t)(v >> 8); }
-static Actor *centre(Kind7EOwn *o) { return &g.actors[o->centre_low | o->centre_high << 8]; }
+static Actor *centre(const Kind7EOwn *o) { return &g.actors[k7e_centre(o)]; }
 
 enum {
     SPEED_UP = ACTOR_RESUME_OWN,    /* each frame of speeding up */
@@ -151,11 +127,10 @@ static void ring(Actor *a)
             uint16_t me = (uint16_t)(a - g.actors);
 
             c->look = a->look;
-            k->centre_low = (uint8_t)me;
-            k->centre_high = (uint8_t)(me >> 8);
-            set_angle(k, k7e_first_angle(o->next));
-            set_word(k->centre_x, pixels(a->x));
-            set_word(k->centre_y, pixels(a->y));
+            k7e_set_centre(k, me);
+            k7e_set_angle(k, k7e_first_angle(o->next));
+            k->centre_x = pixels(a->x);
+            k->centre_y = pixels(a->y);
             k->radius = o->radius;
         }
         o->next--;
@@ -183,13 +158,13 @@ static int circle_frame(Actor *a)
 
     if (!centre(o)->state)
         return ActorEndPlaced(a);
-    a->x = (uint32_t)word(o->centre_x) << 8;
-    a->y = (uint32_t)word(o->centre_y) << 8;
-    ActorMoveAlong(a, angle(o), o->radius);
-    v = (uint16_t)(angle(o) + 1);
+    a->x = (uint32_t)o->centre_x << 8;
+    a->y = (uint32_t)o->centre_y << 8;
+    ActorMoveAlong(a, k7e_angle(o), o->radius);
+    v = (uint16_t)(k7e_angle(o) + 1);
     if (o->turn & 1)
         v = (uint16_t)(v - 2);
-    set_angle(o, (uint16_t)(v & 0x01FF));
+    k7e_set_angle(o, (uint16_t)(v & 0x01FF));
     return 1;
 }
 

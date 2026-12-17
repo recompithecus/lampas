@@ -1,26 +1,28 @@
-data/: the cartridge's data as typed tables (plan section 3). Places live
-only in the .c files here, behind data_internal.h. Checked by
-tools/data_check.py ROM (every range against the ROM, every reader against a
-second reading of the ROM, no ROM place in game code outside data/;
-PLANT=1 shows it can fail).
+data/: the game's data as typed tables (plan section 3). game.dat holds a
+section per file here (store.h, sections.def) and the pool of byte streams
+(pool.h). The files here read them; tools/convert/ makes them from the
+cartridge, and is the only place its banks and addresses are.
 
 Who writes what (the master's work split, 2026-11-19; PLAN.md "Files"):
-  stage 2's: data.c, data.h, data_internal.h, the shared formats below, the checks
+  stage 2's: data.c, data.h, the shared formats below
   each area's: data/<area>_tables.{c,h}, written when it converts the reading routine
 
 Shared formats (stage 2's), 2026-11-19:
-  sound_lists.c   the 55-entry upload table at $85:8000 and its lists (42 used: config/aladdin/spclists.csv)
-  graphics.c      the palette loads ($84:C000, 98); the packed-graphics format; the level graphics
-                  lists ($80:DF98, 66 levels); the unpack sets ($80:F039, 50); the animation
-                  sets' graphics ($82:AC18/$82:AC58, sets 32 up)
+  graphics.c      the palette loads ($84:C000, 98); the level graphics lists ($80:DF98, 66
+                  levels); the unpack sets ($80:F039, 50); the animation sets' graphics
+                  ($82:AC18/$82:AC58, sets 32 up): all unpacked by the converter
+  mode7_screens.c the Mode 7 pictures (title, Genie wheel, the ending's fourth scene), their tiles
+                  turned to a byte a pixel and their maps, made by the converter
   level_maps.c    the level maps: headers ($80:E3DC, 66), block lists and tiles, layouts ($80:E460, 66)
+  (the sound's upload lists, the table at $85:8000, are read by tools/convert/sound_tables.c alone: the game has the
+   bank it makes, sound_tables.c)
 Area tables written here before the split, now their areas':
   video_tables.c  the quarter sine ($82:87D4, 64 steps)       -> video
   input_tables.c  the demos' pad scripts ($84:F700)           -> input (stage 6)
 
 Code the game reads as a table: tools/code_read.csv gives each of the 8,972
 S-CPU code bytes the traces read as data, its readers and the decision
-(tools/code_read/README: how). Kept in cart.dat as 'code-read': 4 B
+(tools/code_read/README: how). Kept in the converter's image as 'code-read': 4 B
 (Kind6EStart's $80:A000-$A001, Kind2DStart's $83:989E and $83:98AC); the
 other 8,968 B are left out, each with its reason.
 

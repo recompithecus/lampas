@@ -17,7 +17,7 @@ void ActorVariantChildStep(Actor *a)
     uint8_t variant = a->spawn_byte & 0x1C;
 
     if (!variant) {
-        g.opened_flags |= a->own.bytes[OWN_41];
+        g.opened_flags |= a->own.flag.mask;
         g.figures_touched++;
         return;
     }
@@ -25,7 +25,7 @@ void ActorVariantChildStep(Actor *a)
     a->facing++;
     a->spawn_at = 0x3E;
     if (ActorCreateChild8(a, 0x30)) {
-        g.opened_flags |= a->own.bytes[OWN_41];
+        g.opened_flags |= a->own.flag.mask;
         a->facing--;
     }
 }

@@ -9,16 +9,7 @@
 #define K3E_MADE_LOOK 0x31      /* the look of what it makes */
 #define K3E_SLOT_FULL 0x03      /* holders of its palette slot at which it makes none */
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t left;               /* +$40: frames left of its pause after a spawn */
-    uint8_t pause;              /* +$41: its pause's length (128 frames) */
-} Kind3EOwn;
-
-_Static_assert(sizeof(Kind3EOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind3EOwn *own(Actor *a) { return (Kind3EOwn *)a->own.bytes; }
+static Kind3EOwn *own(Actor *a) { return &a->own.k3e; }
 
 static int returned(int r) { return r == ACTOR_RETURNS || r == ACTOR_RETURNS_C; }
 
@@ -66,7 +57,7 @@ static int frame(Actor *a)
     if (a->tile_slot && g.palette_slot_users[a->tile_slot - 1] >= K3E_SLOT_FULL)
         return 1;
     a->spawn_at = 0;
-    a->own.bytes[OWN_4D] = K3E_MADE_LOOK;
+    a->own.point.spawn_kind = K3E_MADE_LOOK;
     a->resume = SPAWN;
     return spawn(a);
 }

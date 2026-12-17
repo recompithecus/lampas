@@ -26,7 +26,7 @@ enum {
  */
 int Kind34Start(Actor *a)
 {
-    uint8_t *frames = &a->own.bytes[OWN_40];
+    uint8_t *frames = &a->own.k34.frames;
 
     switch (a->resume) {
     case ACTOR_START_SECOND:

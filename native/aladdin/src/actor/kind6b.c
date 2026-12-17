@@ -12,15 +12,8 @@
 
 #define K6B_SONG 0x31           /* the song it starts as it walks off */
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of a walk */
-} Kind6BOwn;
-
-_Static_assert(sizeof(Kind6BOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind6BOwn *own(Actor *a) { return (Kind6BOwn *)a->own.bytes; }
+/* its own bytes (kind_own.h's Kind6BOwn) */
+static Kind6BOwn *own(Actor *a) { return &a->own.k6b; }
 
 enum {
     STAY = ACTOR_RESUME_OWN,    /* with +$07 0: for good */

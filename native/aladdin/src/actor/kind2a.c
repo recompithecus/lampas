@@ -7,28 +7,7 @@
 #include "actor/kinds_e.h"
 #include "data/kinds_e_tables.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t leap;               /* +$40: the leaper: frames left of its leap */
-    uint8_t below[2];           /* +$41: the leaper: how far below it he must be (word) */
-    uint8_t frames;             /* +$43: frames left of a pace or its flight */
-    uint8_t leg;                /* +$44: frames of each pace after the first */
-    uint8_t speed[2];           /* +$45: its pacing speed (word) */
-    uint8_t downs;              /* +$47: counted each time it is downed; nonzero, its wait no longer animates or tests */
-    uint8_t hits;               /* +$48: counted when downed by a shot (its wait) */
-    uint8_t bob;                /* +$49: nonzero: it bobs with its frames (its wait) */
-} Kind2AOwn;
-
-/* past +$49, by OwnPlace (+$4A and +$4B are own's last bytes) */
-#define BOB_FRAME(a) ((a)->own.bytes[OWN_4A])  /* +$4A: the frame it last bobbed on */
-#define UP(a) ((a)->own.bytes[OWN_4B])         /* +$4B: its wait's bob direction */
-#define RIGHT(a) ((a)->own.bytes[OWN_4C])      /* +$4C: counted when downed facing right (its wait) */
-
-_Static_assert(sizeof(Kind2AOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static inline Kind2AOwn *own(Actor *a) { return (Kind2AOwn *)a->own.bytes; }
-static uint16_t word(const uint8_t *w) { return (uint16_t)(w[0] | w[1] << 8); }
+static inline Kind2AOwn *own(Actor *a) { return &a->own.k2a; }
 
 enum {
     LOOK_FOR = ACTOR_RESUME_OWN,    /* the leaper: each frame until he is below and near */
@@ -89,7 +68,7 @@ static int look_for(Actor *a)
 static int rise(Actor *a)
 {
     ActorStepY(a);
-    if ((uint16_t)(pixels(a->y) + word(own(a)->below) + y_carry(a)) >= pixels(g.actors[0].y)) {
+    if ((uint16_t)(pixels(a->y) + own(a)->below + y_carry(a)) >= pixels(g.actors[0].y)) {
         AnimStart(a, 0x02);
         a->accel_y = 0x18;
         return leap(a);
@@ -127,17 +106,16 @@ int Kind2AStart(Actor *a)
         uint8_t variant;
         uint16_t speed;
 
-        RIGHT(a) = 0;
+        own(a)->right = 0;
         a->flags |= 0x90;
         AnimStart(a, 0x00);
         ActorMotionPreset(a, 0x06);
         o->downs = 0;
         o->hits = 0;
         o->bob = 0;
-        UP(a) = 0;
+        own(a)->up = 0;
         if (!(a->spawn_byte & 0x10)) {
-            o->below[0] = k2a_reach(a->spawn_byte);
-            o->below[1] = 0;
+            o->below = k2a_reach(a->spawn_byte);
             a->spawn_byte >>= 1;
             face_player(a);
             return look_for(a);
@@ -145,14 +123,13 @@ int Kind2AStart(Actor *a)
         variant = (uint8_t)(a->spawn_byte & 0x0F);
         speed = k2a_speed((uint8_t)(variant << 1));
         a->speed_x = speed;
-        o->speed[0] = (uint8_t)speed;
-        o->speed[1] = (uint8_t)(speed >> 8);
+        o->speed = (uint16_t)speed;
         o->leg = (uint8_t)(k2a_leg(variant) << 1);
         AnimStart(a, 0x02);
         a->facing = 0;
         a->flip = 1;
         o->bob++;
-        BOB_FRAME(a) = 0xFF;
+        own(a)->bob_frame = 0xFF;
         a->accel_x = 0x14;
         return pace(a, k2a_leg(variant));
     }
@@ -225,9 +202,9 @@ int Kind2AStart(Actor *a)
     case SPEED_UP:
         ActorMoveX(a);
         ActorAccelerateX(a);
-        if ((uint16_t)a->speed_x < word(o->speed))
+        if ((uint16_t)a->speed_x < o->speed)
             return 1;
-        a->speed_x = signed24((wrap24((uint32_t)a->speed_x) & ~0xFFFFu) | word(o->speed));
+        a->speed_x = signed24((wrap24((uint32_t)a->speed_x) & ~0xFFFFu) | o->speed);
         return pace(a, o->leg);
     case DOWNED_WAIT:
         ActorMotionPreset(a, 0x28);
@@ -286,7 +263,7 @@ int Kind2ASecond(Actor *a)
         a->resume = FLY;
         return 1;
     }
-    if (!RIGHT(a)) {
+    if (!own(a)->right) {
         SoundQueueAdd(0x0F);
         a->y = with_pixels(a->y, (uint16_t)(pixels(a->y) + 9));
     }
@@ -312,22 +289,22 @@ int Kind2AWait(Actor *a)
 {
     Kind2AOwn *o = own(a);
 
-    if (o->bob && a->picture != BOB_FRAME(a)) {
+    if (o->bob && a->picture != own(a)->bob_frame) {
         uint16_t y = pixels(a->y);
         int moved = 1;
 
-        BOB_FRAME(a) = a->picture;
+        own(a)->bob_frame = a->picture;
         switch (a->picture) {
         case 4:
             y = (uint16_t)(y + 3);
-            UP(a) = 0;
+            own(a)->up = 0;
             break;
         case 5:
-            y = (uint16_t)(UP(a) ? y + 2 : y - 2);
+            y = (uint16_t)(own(a)->up ? y + 2 : y - 2);
             break;
         case 6:
             y = (uint16_t)(y - 3);
-            UP(a)++;
+            own(a)->up++;
             break;
         default:
             moved = 0;
@@ -341,7 +318,7 @@ int Kind2AWait(Actor *a)
         (void)ActorStompOrHurt(a);
         if (ActorDownedByShot(a)) {
             if (!(a->facing & 0x80))
-                RIGHT(a)++;
+                own(a)->right++;
             o->hits++;
         }
     }

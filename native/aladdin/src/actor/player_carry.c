@@ -8,17 +8,6 @@
 #include "player/player.h"
 #include "video/view.h"
 
-static uint16_t own_word(const Actor *a, int at)
-{
-    return (uint16_t)(a->own.bytes[at] | a->own.bytes[at + 1] << 8);
-}
-
-static void own_word_set(Actor *a, int at, uint16_t v)
-{
-    a->own.bytes[at] = (uint8_t)v;
-    a->own.bytes[at + 1] = (uint8_t)(v >> 8);
-}
-
 /*
  * @routine 83:FBDA ActorCarryPlayer
  * WHAT IT DOES: Carries the player along with the actor he rides (its $43
@@ -31,12 +20,12 @@ void ActorCarryPlayer(Actor *a)
     Actor *p = &g.actors[0];
     uint16_t dx, dy;
 
-    if (!a->own.bytes[OWN_43])
+    if (!a->own.carry.rides)
         return;
-    dx = (uint16_t)(pixels(a->x) - own_word(a, OWN_48));
+    dx = (uint16_t)(pixels(a->x) - a->own.carry.kept_x);
     p->x = with_pixels(p->x, (uint16_t)(pixels(p->x) + dx));
     g.frame_start_x = with_pixels(g.frame_start_x, (uint16_t)(pixels(g.frame_start_x) + dx));
-    dy = (uint16_t)(pixels(a->y) - own_word(a, OWN_4A));
+    dy = (uint16_t)(pixels(a->y) - a->own.carry.kept_y);
     p->y = with_pixels(p->y, (uint16_t)(pixels(p->y) + dy));
     g.frame_start_y = with_pixels(g.frame_start_y, (uint16_t)(pixels(g.frame_start_y) + dy));
 }
@@ -66,12 +55,12 @@ void ActorFacePlayer(Actor *a)
  */
 void ActorTestCarries(Actor *a, uint8_t test)
 {
-    uint8_t box = a->own.bytes[OWN_4C];
+    uint8_t box = a->own.carry.box;
     bool rides = test == 0 ? ActorSolidForPlayer(a, box) == ACTOR_SOLID_ON_TOP : PlayerLandOnActor(a, box) != 0;
 
-    a->own.bytes[OWN_43] = rides;
-    own_word_set(a, OWN_48, pixels(a->x));
-    own_word_set(a, OWN_4A, pixels(a->y));
+    a->own.carry.rides = rides;
+    a->own.carry.kept_x = pixels(a->x);
+    a->own.carry.kept_y = pixels(a->y);
     AnimStep(a);
 }
 
@@ -111,7 +100,7 @@ void ActorStepToTargetCarry(Actor *a)
  */
 void ActorLiftPlayerStep(Actor *a, uint8_t offset)
 {
-    int8_t *step = (int8_t *)&a->own.bytes[OWN_44];
+    int8_t *step = &a->own.carry.lift;
 
     if (*step == 0) {
         if (!ActorGrabTest(a))
