@@ -8,6 +8,10 @@
 
 void settings_load(void);               /* in init: the saved bindings put on the controls, the saved window choice read */
 int settings_full_screen(void);         /* 1 full screen (until the player chooses a window), 0 a window */
+int settings_music(void);
+void settings_music_set(int on);         /* explicit menu edit; supersedes launch override */
+int settings_continue(void);             /* effective boot preference after settings_load */
+int settings_full_screen_overridden(void);
 void settings_full_screen_set(int on);  /* and saved */
 void settings_save(void);               /* the choice and the controls as they are now */
 

@@ -115,3 +115,7 @@ update, the crop of the saved state's picture differs by 902 of 6,912 pixels wit
 and 0 with it on. Now the picture is taken in the second update after the menu opened, when both of `between`'s worlds are the real one, and the menu's
 overlays are held back until then (two pictures, 33 ms), so the read has no menu over it: 0 of 6,912 pixels differ with runahead off and on (both
 taken at update 4722 for a menu opened at 4720). `ALADDIN_DEV_SAVE_AT`'s picture (a developer's tool) is read at once and is not exact.
+
+## Continue at launch
+
+`--continue` starts in play without a button or a menu. At update 0 it tries the slot files newest first through `saves_load`, the same checked snapshot loader as SAVED GAMES. The slot's sequence/stage names its level, the six digits are time spent playing, and the update count starts again in each process. None is a save timestamp. Order therefore comes from **file modification time** in the engine-selected save folder (preserve it when copying slots); the lower-numbered slot wins a tie. Unreadable slots are skipped. With no usable slot there is one note on stderr and the ordinary boot continues. See PAUSE.md for the saved setting.

@@ -21,6 +21,11 @@
 
 Driver d;
 
+/* Output policy is not emulated state: neither it nor the gate belongs in a slot. A
+   stolen voice still plays its old note until key-on, not until the effect is queued. */
+static int music_muted;
+static uint8_t keyed_effects;
+
 static const SoundBank *bank;
 static const nshvc_sample *samples;     /* the engine's, by directory entry */
 
@@ -61,6 +66,22 @@ static void voice_adsr(int v, uint8_t on, uint8_t attack, uint8_t decay)
     envelope_send(v);
 }
 
+static void send_volume(int v)
+{
+    int mute = music_muted && !(keyed_effects & (1u << v));
+    nshvc_voice_volume((uint32_t)v, mute ? 0 : d.voice[v].left, mute ? 0 : d.voice[v].right);
+}
+
+void driver_music_enabled(int on)
+{
+    if (music_muted == !on)
+        return;
+    music_muted = !on;
+    if (d.ready)
+        for (int v = 0; v < DRIVER_VOICES; v++)
+            send_volume(v);
+}
+
 static void voice_sustain(int v, uint8_t level, uint8_t rate)
 {
     d.voice[v].sustain_level = level;
@@ -84,7 +105,7 @@ static void voice_volume(int v, uint8_t left, uint8_t right)
 {
     d.voice[v].left = (int8_t)left;
     d.voice[v].right = (int8_t)right;
-    nshvc_voice_volume((uint32_t)v, d.voice[v].left, d.voice[v].right);
+    send_volume(v);
 }
 
 static void voice_echo(int v, uint8_t on)
@@ -876,6 +897,7 @@ void driver_song(uint8_t song)
  */
 void driver_start(const SoundBank *b, const nshvc_sample *s)
 {
+    keyed_effects = 0;
     memset(&d, 0, sizeof d);
     bank = b;
     samples = s;
@@ -897,6 +919,10 @@ void driver_reapply(void)
 {
     const EchoSet *s = &bank->echo[d.echo_set];
 
+    keyed_effects = 0;
+    for (int v = 0; v < DRIVER_VOICES; v++)
+        if (d.voice[v].effect_holds)
+            keyed_effects |= (uint8_t)(1u << v);
     for (int v = 0; v < DRIVER_VOICES; v++) {
         const Voice *o = &d.voice[v];
 
@@ -905,7 +931,7 @@ void driver_reapply(void)
         nshvc_voice_sample((uint32_t)v, samples[o->sample]);
         envelope_send(v);
         nshvc_voice_pitch((uint32_t)v, o->pitch);
-        nshvc_voice_volume((uint32_t)v, o->left, o->right);
+        send_volume(v);
     }
     nshvc_sound_volume(s->main_left, s->main_right);
     echo_send();
@@ -918,7 +944,7 @@ void driver_reapply(void)
    music instrument again), the key-ons. */
 static void voices_update(void)
 {
-    uint8_t key_on[DRIVER_VOICES];
+    uint8_t key_on[DRIVER_VOICES], effects = 0;
 
     if (d.echo_count != d.echo_clear_end) {
         /* settling after a new delay: once the old delay has passed, echo writes on and every voice echoed, at volume 0 */
@@ -942,6 +968,7 @@ static void voices_update(void)
 
         key_on[x] = o->music_key_on || o->effect_key_on;
         if (o->effect_key_on) {
+            effects |= (uint8_t)(1u << x);
             voice_gain(x, d.ch[8 + x].key_on_gain);
             voice_adsr(x, d.ch[8 + x].adsr_on, d.ch[8 + x].attack, d.ch[8 + x].decay);
         } else if (o->restore) {
@@ -952,9 +979,18 @@ static void voices_update(void)
         }
         o->effect_key_on = o->restore = o->music_key_on = 0;
     }
-    for (int v = 0; v < DRIVER_VOICES; v++)
-        if (key_on[v])
-            nshvc_voice_key_on((uint32_t)v, samples[d.voice[v].sample]);
+    for (int v = 0; v < DRIVER_VOICES; v++) {
+        uint8_t bit = (uint8_t)(1u << v);
+
+        if (!key_on[v])
+            continue;
+        if ((keyed_effects ^ effects) & bit) {
+            keyed_effects ^= bit;
+            if (music_muted)
+                send_volume(v);
+        }
+        nshvc_voice_key_on((uint32_t)v, samples[d.voice[v].sample]);
+    }
 }
 
 /*

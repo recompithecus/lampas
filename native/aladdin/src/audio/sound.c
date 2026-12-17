@@ -73,7 +73,6 @@ void SoundCommandSend(void)
 void SoundSetsLoad(void)
 {
     const SoundBank *b;
-    MusicStart s;
 
     if (sets_loaded || runahead_guard())
         return;
@@ -84,11 +83,7 @@ void SoundSetsLoad(void)
 
         samples[i] = e->same_as != i ? samples[e->same_as] : nshvc_sample_load(e->data, e->bytes, e->format == SOUND_SAMPLE_PCM16 ? NSHVC_SAMPLE_PCM16 : NSHVC_SAMPLE_BRR, e->loop);
     }
-    memset(&s, 0, sizeof s);
-    s.kind = MUSIC_START;
-    s.bank = b;
-    s.samples = samples;
-    nshvc_music_send(&s, sizeof s);
+    music_start(b, samples);
     request_send(SOUND_STOP_ALL, 0);
     request_send(SOUND_STOP_ALL, 0);
 }

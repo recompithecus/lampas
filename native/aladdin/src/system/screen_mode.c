@@ -31,6 +31,7 @@ void screen_mode_start(void)
 
 void screen_mode_update(void)
 {
-    if (started && screen_mode_can_switch())
+    /* The host echoes our launch request. It is not an edit to the saved preference. */
+    if (started && !settings_full_screen_overridden() && screen_mode_can_switch())
         settings_full_screen_set(screen_mode_full());
 }

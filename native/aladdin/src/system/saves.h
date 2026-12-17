@@ -35,6 +35,7 @@ typedef struct {
 void saves_capture(SaveCapture *c);
 /* all slots read and checked again */
 void saves_scan(void);
+void saves_name(int slot, char *out, size_t n);
 const SaveInfo *saves_info(int slot);
 /* the snapshot now with the capture c into the slot's file: 1 written (the engine writes it behind), 0 not (no snapshot) */
 int saves_write(int slot, const SaveCapture *c);

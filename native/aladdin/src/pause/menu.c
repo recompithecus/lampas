@@ -200,6 +200,7 @@ void menu_draw(void)
     v.asking = m.asking;
     v.quit_asked = m.quit_asked;
     v.full_offered = screen_mode_can_switch();
+    v.music_on = settings_music();
     v.full_on = screen_mode_full();
     labels(&v);
     if (m.asking >= 0) {
@@ -267,7 +268,7 @@ static int move(int i, int *col, uint16_t dir)
     }
     {
         /* RESUME DEFAULTS / SAVE MENU FULL SCREEN / QUIT: the neighbour in the direction, FULL SCREEN skipped where not offered */
-        static const int col_of[MENU_ITEMS - MENU_ROWS] = { 0, 1, 0, 1, 0 }, row_of[MENU_ITEMS - MENU_ROWS] = { 0, 0, 1, 1, 2 };
+        static const int col_of[MENU_ITEMS - MENU_ROWS] = { 0, 1, 0, 1, 0, 1 }, row_of[MENU_ITEMS - MENU_ROWS] = { 0, 0, 1, 1, 2, 2 };
         int c = col_of[i - MENU_ROWS], r = row_of[i - MENU_ROWS], j, best = i;
 
         if (dir & PAD_UP && r == 0) {   /* the list's last row, at the cell over the item */
@@ -363,6 +364,9 @@ static int activate(int item, uint16_t held)
             save_screen_capture();
         }
         save_screen_open(SAVE_FROM_GAME);
+        break;
+    case MENU_MUSIC:
+        settings_music_set(!settings_music());
         break;
     case MENU_FULL:
         screen_mode_set(!screen_mode_full());

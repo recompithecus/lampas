@@ -11,6 +11,7 @@
 #include <unistd.h>
 #endif
 
+#include "system/launch_options.h"
 #include "system/runahead.h"
 #include "audio/music.h"
 #include "video/between.h"
@@ -145,6 +146,16 @@ static void report(void)
     }
 }
 
+static int launch_steps = -1;
+static int set_launch_steps(const char *v)
+{
+    if (strcmp(v, "0") && strcmp(v, "1"))
+        return 0;
+    launch_steps = *v - '0';
+    return 1;
+}
+LAUNCH_OPTION(ahead, "--runahead", "0|1", "Ahead steps (overrides ALADDIN_RUNAHEAD)", set_launch_steps)
+
 void runahead_init(int argc, char **argv)
 {
     const char *v = getenv("ALADDIN_RUNAHEAD");
@@ -153,7 +164,9 @@ void runahead_init(int argc, char **argv)
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--headless"))
             headless = headless_run = 1;
-    if (v && *v)
+    if (launch_steps >= 0)
+        ahead_steps = (unsigned)launch_steps;
+    else if (v && *v)
         ahead_steps = (unsigned)strtoul(v, NULL, 0);
     else
         ahead_steps = headless ? 0 : 1;     /* on in a window, off in a headless run unless asked */

@@ -105,6 +105,7 @@ extern Driver d;
 /* the music code (driver.c), audio thread */
 void driver_start(const SoundBank *bank, const nshvc_sample *samples);  /* the samples: the engine's, by directory entry */
 void driver_tick(void);
+void driver_music_enabled(int on);   /* audio thread; no change to sequencer or snapshot */
 void driver_request(uint8_t command, uint8_t speed);    /* a request of the game's queue (sound.h) */
 void driver_song(uint8_t song);     /* everything stopped, then song `song` (an index in the bank) from its start;
                                        DRIVER_NO_SONG: the song loaded */
