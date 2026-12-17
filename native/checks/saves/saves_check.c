@@ -12,11 +12,17 @@
 
 #include "nshvc/nshvc.h"
 #include "system/saves.h"
+#include "video/view.h"
+#include "game/beaten.h"
 #include "system/snapshot.h"
 #include "system/state.h"
 
 GameState g;
+View view = { .w = VIEW_ORIGINAL_W, .h = VIEW_ORIGINAL_H };
+/* This fixture is a numbered stage, not a special level with a title. */
+const char *BeatenTitle(unsigned part, unsigned stage) { (void)part; (void)stage; return NULL; }
 static const char *dir;
+const char *host_save_dir(void) { return dir; }
 static uint8_t world[2000];
 static uint32_t mark = 0x1234;
 
@@ -38,7 +44,7 @@ int nshvc_save_write(const char *name, const void *data, uint32_t size)
     path(name, p, sizeof p);
     snprintf(t, sizeof t, "%s.new", p);
     if (!(f = fopen(t, "wb")))
-        return -1;
+        return 0;                       /* engine accepted the job; its worker could not open .new */
     fwrite(data, 1, size, f);
     fclose(f);
     remove(p);
@@ -125,7 +131,12 @@ int main(int argc, char **argv)
 
     saves_scan();
     say("all slots empty with no files", saves_info(0)->state == SAVE_EMPTY && saves_info(23)->state == SAVE_EMPTY);
+    say("no write order in a legacy folder", saves_last_written() == -1);
     say("write slot 3", saves_write(3, &c) == 1);
+    say("last write recorded", saves_last_written() == 3);
+    say("save in a lower slot becomes latest", saves_write(1, &c) && saves_last_written() == 1);
+    say("two writes advance the sequence", size_of("last-save") == 13 && nshvc_save_read("last-save", world, 13) == 13 && world[5] == 2);
+    memcpy(world, keep, sizeof world);
     say("file size is 36 + 27648 + 2000 + 8", size_of("save_03") == 36 + 27648 + 2000 + 8);
     say("slot 3 reads as used, crop and caption kept",
         saves_info(3)->state == SAVE_USED && saves_info(3)->pic[1000] == c.pic[1000] && !strcmp(saves_info(3)->line1, "LEVEL 2.3") &&
@@ -166,16 +177,22 @@ int main(int argc, char **argv)
     /* a failed write leaves the old slot: the folder is made unwritable for the temporary name */
     {
         char p[1024];
-        FILE *f;
+        uint8_t order[13], after[14];
 
         path("save_03.new", p, sizeof p);
         mkdir(p, 0755);                 /* the temporary's name is a folder: fopen fails */
+        memcpy(world, keep, sizeof world);
+        say("identical bytes before the blocked write", saves_load(3) && !memcmp(world, keep, sizeof world));
+        say("read prior order", nshvc_save_read("last-save", order, sizeof order) == 13);
+        say("queued but failed identical overwrite refused", saves_write(3, &c) == 0);
+        say("no counter bump on failed identical overwrite", nshvc_save_read("last-save", after, sizeof after) == 13 && !memcmp(order, after, 13));
         c.sequence = 3;
         say("write refused when the temporary cannot be made", saves_write(3, &c) == 0);
         saves_scan();
+        say("failed write keeps the last successful slot", saves_last_written() == 1);
         say("old slot 3 intact after the failed write", saves_info(3)->state == SAVE_USED && !strcmp(saves_info(3)->line1, "LEVEL 2.3"));
         rmdir(p);
-        (void)f;
+
     }
     printf("%s\n", fails ? "FAILED" : "all ok");
     return fails != 0;

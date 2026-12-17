@@ -88,6 +88,12 @@ void SoundSetsLoad(void)
     request_send(SOUND_STOP_ALL, 0);
 }
 
+void sound_resume_slot(void)
+{
+    SoundSetsLoad();
+    SoundQueueAdd(SOUND_MUSIC_GO_ON);
+}
+
 const nshvc_sample *sound_samples(void)
 {
     return sets_loaded ? samples : NULL;

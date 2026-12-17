@@ -35,10 +35,11 @@ typedef struct {
     int pic_w, pic_h;                   /* the picture's size in game pixels; cols * (pic_w + 8) + gaps must fit in 336 and
                                            rows * (pic_h + 30) in 210 */
     const SlotCell *(*cell)(void *ctx, int index);   /* cell number `index` (page * cols * rows + place); never NULL */
+    const char *(*footer)(void);        /* optional action under the last row, not a cell */
     void *ctx;
 } SlotGridSpec;
 
-typedef enum { SLOT_NONE, SLOT_CHOSEN, SLOT_ANSWER, SLOT_BACK } SlotEvent;
+typedef enum { SLOT_NONE, SLOT_CHOSEN, SLOT_ANSWER, SLOT_BACK, SLOT_FOOTER } SlotEvent;
 typedef struct { SlotEvent what; int index; int answer; } SlotResult;   /* index: the cell chosen; answer: the prompt's choice */
 
 /* Opens it (the spec is copied; the first cell is chosen). */
