@@ -55,7 +55,7 @@ static int level_start(Actor *a)
     uint8_t speed = 0x03;
 
     a->flags = 0xD0;
-    a->own.bytes[OWN_0A] = 0x40;
+    a->own.head.unread = 0x40;
     a->own_pictures = player_pictures();    /* his picture list (+$29) */
     a->redraw = 0xFF;
     g.player_flags &= 0x7F;
@@ -70,9 +70,9 @@ static int level_start(Actor *a)
     }
     /* the walk in: 32 frames ($68 on level 6, faster) */
     PlayerMoveStart(a, 0x02);
-    WAIT_FRAMES(a) = 0x20;
+    a->own.player.wait_frames = 0x20;
     if (g.level == 0x06) {
-        WAIT_FRAMES(a) = 0x68;
+        a->own.player.wait_frames = 0x68;
         speed = 0x6C;
     }
     ActorSpeedXSet(a, speed);
@@ -84,7 +84,7 @@ static int walk_in_frame(Actor *a)
 {
     ActorMoveX(a);
     snap_to_ground(a);
-    if (--WAIT_FRAMES(a))
+    if (--a->own.player.wait_frames)
         return 1;
     return player_start_tasks(a);
 }

@@ -75,7 +75,7 @@ static void rebuild(int k)
     static uint16_t out[ARENA_COLS * ROWS];
     static int told;
     NumberedUpload u = numbered_upload(FLOOR_UPLOAD);
-    uint32_t first = ((uint32_t)(u.to - 0x4000) >> 5) & (ROWS - 1), rows = (uint32_t)u.bytes / 2u / SCREEN_COLS;
+    uint32_t first = u.to.count ? u.to.at[0].y : 0, rows = u.to.count ? u.to.at[0].h : 0;    /* the floor's rows of the backdrop map */
     uint32_t s = arena_column();
 
     for (uint32_t r = 0; r < ROWS; r++) {

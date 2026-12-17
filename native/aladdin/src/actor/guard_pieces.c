@@ -95,7 +95,7 @@ int guard_stop(Actor *a)
 /* A5:E6A0 GuardJump's entry: under way, gravity $38, then in the air. */
 static int jump(Actor *a)
 {
-    a->own.bytes[G_MOVING]++;
+    a->own.guard.moving++;
     a->accel_y = 0x38;
     a->resume = G_JUMP_AIR;
     return 1;
@@ -120,8 +120,8 @@ static int air_with(Actor *a, uint8_t preset)
  */
 static int run_down(Actor *a)
 {
-    a->own.bytes[G_IN_AIR] = 0;
-    a->own.bytes[G_MOVING]++;
+    a->own.guard.in_air = 0;
+    a->own.guard.moving++;
     if (ledge_ahead(a))
         return air_with(a, 0x80);
     a->resume = G_RUN_DOWN_SPAWN;
@@ -149,7 +149,7 @@ static int flip(Actor *a)
  */
 static int climb(Actor *a)
 {
-    a->own.bytes[G_MOVING]++;
+    a->own.guard.moving++;
     ActorAnimChange(a, 0x0B);
     ActorSpeedXFromA5(a, 0x00);
     ActorSpeedYFromA5(a, 0x00);
@@ -165,7 +165,7 @@ static int climb(Actor *a)
  */
 static int land(Actor *a, const MapPoint *p)
 {
-    a->own.bytes[G_MOVING]++;
+    a->own.guard.moving++;
     snap_to_tile(a, p);
     ActorAnimChange(a, 0x07);
     a->resume = G_LAND_WAIT;
@@ -176,7 +176,7 @@ static int land(Actor *a, const MapPoint *p)
    across), each on the ground, while Aladdin is within 48. */
 static int landed(Actor *a)
 {
-    a->own.bytes[G_LANDING] = 0x0A;
+    a->own.guard.frames = 0x0A;
     ActorAnimChange(a, 0x0A);
     ActorSpeedXClear(a);
     (void)ActorSnapToGround(a, NULL);
@@ -195,7 +195,7 @@ static int jump_air(Actor *a)
     if ((a->speed_y >> 16) & 0x80) {
         if (ActorSettleOnFloor(a, &p) && (p.behaviour & 0x08)) {
             a->flip = (uint8_t)(p.behaviour >> 7);
-            a->own.bytes[G_MOVING] = 0;
+            a->own.guard.moving = 0;
             return land(a, &p);
         }
     }
@@ -203,15 +203,15 @@ static int jump_air(Actor *a)
         if (p.behaviour & 0x08) {
             slope = true;
         } else if (!(p.behaviour & 0x40)) {
-            if (a->own.bytes[G_BACK_OFF])
+            if (a->own.guard.back_off)
                 return flip(a);
-            a->own.bytes[G_MOVING] = 0;
+            a->own.guard.moving = 0;
             return climb(a);
         }
     }
     if (slope || GroundBehindBit3(a, &p)) {
         if ((uint8_t)(p.behaviour >> 7) == a->flip) {
-            a->own.bytes[G_MOVING] = 0;
+            a->own.guard.moving = 0;
             return land(a, &p);
         }
     }
@@ -233,7 +233,7 @@ static int jump_air(Actor *a)
  * edge tile, else 0 facing Aladdin or 6 facing away), A5:E6A0 GuardJump
  * (in the air: posed rising or falling; falling onto a slope or a ledge's
  * tile with behaviour bit 3, it lands there (GuardLand) turned down it; at
- * a wall it climbs, or turns back (G_BACK_OFF), unless the wall's tile is
+ * a wall it climbs, or turns back (own.guard.back_off), unless the wall's tile is
  * a slope's or a ledge's; landed on the ground, it settles up to 10 frames
  * while Aladdin is within 48, then stops), A5:E794 GuardGiveUp (out of
  * sight and not hittable; once nothing holds Aladdin it is put at him, and
@@ -251,7 +251,7 @@ int GuardPieces(Actor *a)
     case G_WALK_IN:
         ActorMoveX(a);
         (void)ActorSnapToGround(a, NULL);
-        if (--a->own.bytes[G_LANDING])
+        if (--a->own.guard.frames)
             return 1;
         AnimStart(a, 0);
         ActorSpeedXClear(a);
@@ -278,7 +278,7 @@ int GuardPieces(Actor *a)
             return climb(a);
         if (!ActorSnapToGround(a, &p)) {
             AnimStart(a, 0x0A);
-            a->own.bytes[G_IN_AIR]++;
+            a->own.guard.in_air++;
             a->resume = G_RUN_EDGE;
             return 1;
         }
@@ -324,11 +324,11 @@ int GuardPieces(Actor *a)
     case G_SETTLE: {
         uint16_t d = (uint16_t)(pixels(g.actors[0].x) - pixels(a->x) + 0x30);
 
-        if (d < 0x60 && --a->own.bytes[G_LANDING]) {
+        if (d < 0x60 && --a->own.guard.frames) {
             (void)ActorSnapToGround(a, NULL);
             return 1;
         }
-        a->own.bytes[G_MOVING] = 0;
+        a->own.guard.moving = 0;
         return guard_stop(a);
     }
 
@@ -336,7 +336,7 @@ int GuardPieces(Actor *a)
         ActorMoveY(a);
         ActorMoveX(a);
         if (!ActorOutOfWallProbe4(a)) {
-            a->own.bytes[G_MOVING] = 0;
+            a->own.guard.moving = 0;
             ActorSpeedXFromA5(a, 0x03);
             ActorSpeedYFromA5(a, 0x03);
             return jump(a);
@@ -366,7 +366,7 @@ int GuardPieces(Actor *a)
         a->anim_flags |= 0x08;
         a->flags |= 0x80;
         a->facing = a->flip = side_of(a);
-        a->own.bytes[G_MOVING] = 0;
+        a->own.guard.moving = 0;
         ActorSpeedXFromA5(a, 0x03);
         ActorSpeedYFromA5(a, 0x03);
         return jump(a);
@@ -374,16 +374,16 @@ int GuardPieces(Actor *a)
     case G_LAND_WAIT:
         ActorSpeedXClear(a);
         ActorSpeedYFromA5(a, 0x06);
-        a->own.bytes[G_MOVING] = 0;
+        a->own.guard.moving = 0;
         return guard_stop(a);
 
     case G_WALK:
-        a->own.bytes[G_MOVING]++;
+        a->own.guard.moving++;
         ActorAnimChange(a, 0x04);
         a->resume = G_STILL;
         return 1;
     case G_CHASE_POSE:
-        a->own.bytes[G_MOVING]++;
+        a->own.guard.moving++;
         ActorAnimChange(a, 0x14);
         a->resume = G_CHASE_POSE_ON;
         return 0x60;

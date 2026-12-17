@@ -10,8 +10,6 @@
 #include "actor/kinds_d.h"
 #include "actor/kinds_e.h"
 
-#define ESCORT_47 OWN_47        /* the escort's +$47: the marker's $07 (A5:E826's table is read by it) */
-
 /*
  * @routine A5:F5BA Kind92Start
  * WHAT IT DOES: Actor kind $92: flags bit 7 set; the escort's x and y are its
@@ -28,16 +26,16 @@ int Kind92Start(Actor *a)
     e->x = with_pixels(e->x, pixels(a->x));
     e->y = with_pixels(e->y, pixels(a->y));
     e->resume = G_SCENE_START;
-    e->own.bytes[ESCORT_47] = a->spawn_byte;
+    e->own.guard.scene = a->spawn_byte;
     switch (a->spawn_byte) {
     case 0:
-        e->own.bytes[G_STATE] = 0;
-        e->own.bytes[G_GONE] = 0;
+        e->own.guard.state = 0;
+        e->own.guard.gone = 0;
         return ActorEndPlaced(a);
     case 1:
     case 2:
     case 3:
-        e->own.bytes[G_STATE] = 0;
+        e->own.guard.state = 0;
         return ActorEndPlaced(a);
     default: {
         static int told;

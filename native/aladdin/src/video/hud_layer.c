@@ -116,24 +116,25 @@ void hud_layer_init(void)
  * cells outside the two rectangles to the middle page, those inside to their own page, the middle page's
  * places for them left blank.
  */
-void hud_layer_write(unsigned x, unsigned y, unsigned n, const uint16_t *words)
+void hud_layer_write(unsigned x, unsigned y, unsigned n, const nshvc_map_entry *cells)
 {
-    uint16_t mid[TEXT_COLUMNS];
+    static const nshvc_map_entry blank = { .tile = BLANK };
+    nshvc_map_entry mid[TEXT_COLUMNS];
 
     for (unsigned i = 0; i < n; i++)
-        mid[i] = in_left(x + i, y) || in_right(x + i, y) ? BLANK : words[i];
-    between_map_write_snes(hud_map, MID_COLUMN + x, y, n, 1, mid);
+        mid[i] = in_left(x + i, y) || in_right(x + i, y) ? blank : cells[i];
+    between_map_write(hud_map, MID_COLUMN + x, y, n, 1, mid);
     for (unsigned i = 0; i < n; i++) {
         unsigned from = i;
 
         if (in_left(x + i, y)) {
             while (i + 1 < n && in_left(x + i + 1, y))
                 i++;
-            between_map_write_snes(hud_map, x + from, y, i - from + 1, 1, words + from);
+            between_map_write(hud_map, x + from, y, i - from + 1, 1, cells + from);
         } else if (in_right(x + i, y)) {
             while (i + 1 < n && in_right(x + i + 1, y))
                 i++;
-            between_map_write_snes(hud_map, RIGHT_COLUMN + x + from, y, i - from + 1, 1, words + from);
+            between_map_write(hud_map, RIGHT_COLUMN + x + from, y, i - from + 1, 1, cells + from);
         }
     }
 }

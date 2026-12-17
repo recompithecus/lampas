@@ -16,15 +16,7 @@
 #include "map/map.h"
 
 /* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t flights;            /* +$40: flights left in this step */
-    uint8_t steps;              /* +$41: steps left */
-} Kind90Own;
-
-_Static_assert(sizeof(Kind90Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind90Own *own(Actor *a) { return (Kind90Own *)a->own.bytes; }
+static Kind90Own *own(Actor *a) { return &a->own.k90; }
 
 enum {
     STEP = ACTOR_RESUME_OWN,    /* after a step: the next */

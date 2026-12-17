@@ -32,7 +32,7 @@ as a voice playing one sample made of A's blocks then B's looped ones; a control
 so the test sees the change; the run's left (the switched voice) and right (the joined sample) are the same in all
 64,080 samples at full precision (`voice_sample --check`). Not run: the other examples' sound before and after.
 
-**Where the game uses it.** `native/aladdin/src/audio/driver.c` (`out_source`, from `instrument_set` and
+**Where the game uses it.** `native/aladdin/src/audio/driver.c` (`voice_sample`, from `instrument_set` and
 `driver_start`). The game's build needs API 6.6.
 
 ## 2. Places with a fraction of a pixel (Jeff, 2026-11-22): API 6.10, made on nativeshvc branch `subpixel`, not committed

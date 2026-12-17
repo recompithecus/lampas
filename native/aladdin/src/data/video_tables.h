@@ -7,6 +7,9 @@
 #include <stdint.h>
 
 #include "data/data.h"
+#include "video/video_art.h"
+
+#define PICTURE_LINES 224       /* the original's picture's lines: a per-line effect gives each a value */
 
 /* the window effects' quarter sine: 64 steps rising 0 to 15
    (video/window_effects.c's HalfSineBuild) */
@@ -14,31 +17,31 @@ uint8_t quarter_sine_step(unsigned step);   /* step < 64 */
 
 /* where an upload's bytes are, as the original names them by bank */
 typedef enum {
-    FROM_CART,                  /* the cartridge: `cart` */
-    FROM_UNPACKED,              /* g.unpacked at `at` (the original's bank $7F) */
+    FROM_CART,                  /* the cartridge's bytes, at `at` in data/'s pool (upload_cart_bytes) */
+    FROM_UNPACKED,              /* unpacked graphics: the loaded set or part covering `at` (video_graphics_at) */
     FROM_TEXT_MAP               /* g.text_map at byte `at` (the original's $7E:D800 on) */
 } UploadFrom;
 
 typedef struct UploadSource {
     uint8_t from;               /* UploadFrom */
-    uint16_t at;
-    const uint8_t *cart;        /* FROM_CART */
+    uint32_t at;
 } UploadSource;
+const uint8_t *upload_cart_bytes(UploadSource s);     /* FROM_CART */
 
 /* VramCopy, VramCopy2 (81:F5DC, 81:F60D): entry `entry` of copy table 0
-   ($80:F197, 7 bytes an entry: source long, VRAM address, words; 55 entries)
-   or of table 1 (the same table 37 entries on). Every source is in bank $7F. */
+   ($80:F197, 7 bytes an entry: source long, video address, words; 55
+   entries) or of table 1 (the same table 37 entries on). Every source is in
+   bank $7F. */
 typedef struct VramCopyEntry {
-    uint16_t from;              /* byte offset in g.unpacked */
-    uint16_t to;                /* VRAM word address */
-    uint16_t words;
+    uint16_t from;              /* where in the unpacked graphics (video_graphics_at resolves it) */
+    uint16_t bytes;
+    VideoPlaces to;             /* where they go */
 } VramCopyEntry;
 #define VRAM_COPIES 55
 VramCopyEntry vram_copy_entry(unsigned table, unsigned entry);
 
 uint8_t palette_sequence_set(unsigned step);     /* PaletteSequenceTask: $80:BA6A + step, step < 6 */
 uint8_t palette_sequence_frames(unsigned step);  /* $80:BA70 + step */
-uint8_t mode7_palette_row(uint8_t at);           /* Mode7TileRowsConvert: $81:B407 + at, at < $30 */
 int16_t mode7_quarter_sine(unsigned step);       /* SineTableBuild: $81:B3E5, 17 words from 0 to $100 */
 
 /* LevelPalettesLoad (81:86BF): $80:B812 + level gives its list's offset from
@@ -46,35 +49,35 @@ int16_t mode7_quarter_sine(unsigned step);       /* SineTableBuild: $81:B3E5, 17
 unsigned level_palette_count(uint16_t level);
 uint8_t level_palette_set(uint16_t level, unsigned i);
 
-/* TextBufferPartUpload (80:84AA): part 0-2 of $80:B61B */
+/* TextBufferPartUpload (80:84AA): part 0-2 of $80:B61B: rows of the text
+   map sent to the same rows of its object */
 typedef struct TextPart {
-    uint16_t to;                /* VRAM word address */
     uint16_t from;              /* byte offset in g.text_map */
     uint16_t bytes;
+    VideoPlaces to;             /* the text map's rows */
 } TextPart;
 TextPart text_part(unsigned part);
 
-/* VramUploadByNumber (80:84E2): number 1-11 of $80:B62F/$80:B630 */
-typedef enum { UPLOAD_WORDS, UPLOAD_LOW_BYTES, UPLOAD_HIGH_BYTES } UploadHow;
+/* VramUploadByNumber (80:84E2): number 1-11 of $80:B62F/$80:B630: whole
+   map words, or the low or high bytes of each alone (the transfer's mode
+   and target register) */
 typedef struct NumberedUpload {
-    uint8_t how;                /* UploadHow */
-    uint16_t to;                /* VRAM word address */
     UploadSource source;
     uint16_t bytes;
+    VideoPlaces to;
 } NumberedUpload;
 #define NUMBERED_UPLOADS 11
 NumberedUpload numbered_upload(unsigned number);
 
 /* VramListUpload (80:8899): record `record` of the list a value sequence's
-   word names (bank $80): 8 bytes (VRAM address, source long, bytes, nonzero
+   word names (bank $80): 8 bytes (video address, source long, bytes, nonzero
    when another follows) */
 typedef struct VramListRecord {
-    uint16_t to;
+    VideoPlaces to;
     UploadSource source;
     uint16_t bytes;
     uint8_t more;
 } VramListRecord;
-DataRef vram_list_at(uint16_t word);            /* the list a sequence's word names */
 VramListRecord vram_list_record(DataRef list, unsigned record);
 
 /* the text layouts (TextLayoutDraw 81:9734, TextLayoutDrawBig 81:979A):
@@ -119,16 +122,20 @@ uint8_t health_mark_place(uint8_t n);
 /* the window effects (video/window_effects.c). Their tables are read
    through the data bank $80, as tasks run (the record's comments say $82):
    table set `set` (a byte offset, as the effect names it) of $80:BCBB:
-   entry i's line count (0 ends) and its word; register set `regs` (a byte
-   offset) of $80:BCA9: the transfer's mode and target register as bytes.
-   The window's shape is read with the data bank $82 (the effects set it):
-   $82:BBAE the offset of its last pair, then left, right pairs. */
+   entry i's line count (0 ends) and its word. The window's shape is read
+   with the data bank $82 (the effects set it): $82:BBAE the offset of its
+   last pair, then left, right pairs. */
 typedef struct WindowTableEntry { uint8_t count; uint16_t word; } WindowTableEntry;
 WindowTableEntry window_table_entry(uint8_t set, unsigned i);
-uint8_t window_register_mode(uint8_t regs);
-uint8_t window_register_target(uint8_t regs);
 uint16_t window_shape_last(void);
 uint8_t window_shape_byte(uint16_t at);         /* the byte at $82:BBAE + at */
+/* a set whose entries each name one of the effect's two values (sets 6, $0C and $14: the original kept them at
+   $7E:F480 and $F481), decoded: whether each of the picture's lines shows the second (the last entry's held to the
+   bottom) */
+void window_set_second(uint8_t set, uint8_t second[PICTURE_LINES]);
+/* a set whose entries hold the window's edges themselves (set $0E: each word's low byte the left edge, its high byte
+   the right), decoded: each line's edges, the last entry's held to the bottom */
+void window_set_edges(uint8_t set, uint8_t left[PICTURE_LINES], uint8_t right[PICTURE_LINES]);
 
 /* ScrollUpdate (81:C5A4), through the data bank $80: the camera's windows
    at $80:C672 + w (w a byte offset): x bias, x width, y bias, y height, the
@@ -143,22 +150,28 @@ uint32_t scroll_speed(uint8_t s);
 uint8_t random_list_byte(uint8_t list, unsigned i);    /* i 0: the mask; 1 on: the entries */
 
 /* the colour bands (ColourBandsWrite 81:A08A), through the data bank $80:
-   their count at $80:BA7E, then (lines, value) pairs; each buffer's offset
-   in the table area ($80:BAA1 + buffer) */
+   their count at $80:BA7E, then a band a pair from $80:BA7F: its lines (0
+   ends the list) and the fixed colour's channels it sets (the byte's bits
+   5-7 name red, green and blue) to its level (bits 0-4) */
+typedef struct ColourBand {
+    uint8_t lines;
+    uint8_t level;              /* 0-31 */
+    uint8_t sets;               /* a bit per channel it sets: 1 red, 2 green, 4 blue */
+} ColourBand;
 uint8_t colour_band_count(void);
-uint8_t colour_band_byte(unsigned i);       /* byte i of the pairs */
-uint8_t colour_band_buffer(uint8_t buffer);
+ColourBand colour_band(unsigned i);
 
 /* an actor's own picture list (ActorPictureQueueParts 81:94B3, through the
    data bank $80): Actor.own_pictures names the word that holds the list;
    the list's word for picture n names its parts: each a source, its bytes,
-   and (for each after the first) its VRAM word address's step from the
-   part before. Returns the parts, at most `max`, written to `parts`. */
+   and (for each after the first) where it goes from the part before, in the
+   actor's sprite tiles. Returns the parts, at most `max`, written to
+   `parts`. */
 typedef struct PicturePart {
     UploadSource source;
     uint16_t bytes;
     uint16_t address;           /* the list's own word for the source: an offset where the graphics are kept by their kind */
-    uint16_t step;              /* words after the part before; 0 for the first */
+    int16_t tiles_on;           /* its first tile less the part before's (the original's step in video words, over 16); 0 for the first */
 } PicturePart;
 unsigned picture_parts(DataRef pictures, uint8_t picture, PicturePart *parts, unsigned max);
 
@@ -166,15 +179,21 @@ unsigned picture_parts(DataRef pictures, uint8_t picture, PicturePart *parts, un
 uint8_t iris_radius(uint8_t iris);
 void iris_centre(uint8_t iris, uint16_t *x, uint16_t *y);
 
-/* a per-line table the cartridge holds (LineChannel.cart): byte `at` of it */
-DataRef line_table_at(uint8_t bank, uint16_t address);   /* the table the original's A1T and A1B name */
-uint8_t line_table_byte(DataRef table, uint32_t at);
+/* the levels' own per-line tables in the cartridge (each a run of lines and the value they take, to a 0 count:
+   level 6's main-screen layers at $80:B99E; level $11's modes at $80:B9C3, BG3's y at $80:B9CA and main-screen
+   layers at $80:B9D4), decoded once: the value each of the picture's lines takes (a mask of layers, a mode byte or
+   a scroll), the last run's held to the bottom */
+typedef enum {
+    LEVEL6_LAYERS_LINES, LEVEL11_MODE_LINES, LEVEL11_BG3_Y_LINES, LEVEL11_LAYERS_LINES, LEVEL_LINE_TABLES
+} LevelLineTable;
+const uint16_t *level_line_values(LevelLineTable table);
 
-/* the text bands (video/text_bands.c, through the bank $80): channel 5's
-   table by the buffer the commit uses (0 or 1: $80:CEEF, $80:CF3B), and the
-   two window bytes a band pair sets, at $80:CF87 + step and $80:CF8B + step,
-   as indexes into the 16 bands' bytes */
-DataRef text_band_table(unsigned buffer);
+/* the text bands (video/text_bands.c, through the bank $80): the band
+   (0-7) each of the picture's lines shows, from the bands' table at $80:CEEF
+   (its twin at $80:CF3B reads the second of the original's two buffers the
+   same way), decoded once; and the two bands a pair step sets, at $80:CF87 +
+   step and $80:CF8B + step */
+const uint8_t *text_band_of_line(void);
 uint8_t text_band_row_a(uint8_t step);
 uint8_t text_band_row_b(uint8_t step);
 

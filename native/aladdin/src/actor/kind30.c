@@ -10,9 +10,6 @@
 #include "data/kinds_d_tables.h"
 #include "map/map.h"
 
-/* its own byte +$43: nonzero once a shot has hit it (type 7's wait sets it) */
-#define SHOT OWN_43
-
 /* its types, $07 bits 0-2 */
 enum {
     PLAIN,                      /* only its sound */
@@ -69,8 +66,8 @@ static int appear(Actor *a, uint8_t preset)
    cleared, then as it appears; the first drop by its spawn point. */
 static int tens_appear(Actor *a)
 {
-    a->own.bytes[SHOT] = 0;
-    return appear(a, k30_fall_motion(a->spawn_at));
+    a->own.k30.shot = 0;
+    return appear(a, k30_fall_motion(a->drop_number));
 }
 
 /* Landed: on to its type's wait (type 6 appears again). */
@@ -204,7 +201,7 @@ int Kind30Start(Actor *a)
         return 1;
     case TENS_WAIT:
         if (!ActorHitsTestBox(a)) {
-            if (a->own.bytes[SHOT]) {
+            if (a->own.k30.shot) {
                 a->flip = 0;
                 ActorMotionPreset(a, 0x2C);
                 a->resume = HOP_FIRST;
@@ -231,7 +228,7 @@ int Kind30Start(Actor *a)
         return 1;
     case HOP_SECOND:
         if (fall(a)) {
-            a->own.bytes[SHOT] = 0;
+            a->own.k30.shot = 0;
             a->resume = TENS_WAIT;
         }
         return 1;

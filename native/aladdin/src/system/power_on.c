@@ -28,5 +28,5 @@ void PowerOn(void)
     g.brightness = 15;
     g.kept_options_sum = 0x80;
     tasks_init();
-    NmiEnable();
+    FrameWorkOn();
 }

@@ -12,24 +12,22 @@
  * @routine 84:8ADE ChainPieceEnd
  * WHAT IT DOES: A piece of the chain (or its head) goes back to what it
  * was doing before it was struck: its resume point from its own +$35-$36
- * (kept when it was struck), anim_flags bit 4 and flags bit 7 set; it goes
+ * (own.chain.stomped_at, kept when it was struck), anim_flags bit 4 and flags bit 7 set; it goes
  * on at its next turn. The original leaves for the next record (ActorLoopNext, not
  * ActorLoopBack): the wait routine does not run in this frame, so the head and its
  * pieces take no path step in it (ACTOR_NEXT_RECORD).
  */
 int ChainPieceEnd(Actor *a)
 {
-    a->resume = (uint16_t)(a->own.bytes[OWN_35] | a->own.bytes[OWN_36] << 8);
+    a->resume = a->own.chain.stomped_at;
     a->anim_flags |= 0x10;
     a->flags |= 0x80;
     return ACTOR_NEXT_RECORD;
 }
 
-#define PIECE_NUMBER OWN_40     /* +$40: the piece's place in the chain (8: the one that ends the fight) */
 #define STATE_GONE 0x8C         /* the head's state once it is going (and so the pieces') */
-#define LAST_PIECE 8
+#define LAST_PIECE 8            /* own.chain.number of the eighth piece, the one that ends the fight */
 #define BRIGHTNESS_SLOT 1       /* the shake's, then the fade's task: the scene waits while it runs */
-#define HEAD_HEALTH OWN_11      /* the head's health (in its own bytes); negative: beaten */
 
 enum {
     GONE_FLASH = CHAIN_GONE_FIRST,  /* each frame of the head's show of being struck */
@@ -66,10 +64,10 @@ static void follow_steps(void)
 
         r->x = before->x;
         r->y = before->y;
-        step = (uint8_t)(r->own.bytes[OWN_41] + g.chain_step);
+        step = (uint8_t)(r->own.chain.follow_step + g.chain_step);
         if (!step || (step & 0x80))
             step = 1;
-        ActorMoveAlong(r, (uint16_t)((r->own.bytes[OWN_42] | r->own.bytes[OWN_43] << 8) & 0x01FF), step);
+        ActorMoveAlong(r, (uint16_t)(r->own.chain.along & 0x01FF), step);
         before = r;
     }
 }
@@ -84,7 +82,7 @@ static void follow_steps(void)
  */
 static void follow_if_8(const Actor *a)
 {
-    if (a->own.bytes[PIECE_NUMBER] != LAST_PIECE)
+    if (a->own.chain.number != LAST_PIECE)
         return;
     follow_steps();
     g.chain_head->flags = (uint8_t)((g.chain_head->flags & 0xCF) | (pixels(g.chain_head->y) >= 0x80 ? 0x20 : 0x10));
@@ -114,8 +112,7 @@ int ChainPieceWork(Actor *a)
     }
     if (head->state == STATE_GONE) {
         a->state = STATE_GONE;
-        a->own.bytes[OWN_35] = (uint8_t)a->resume;
-        a->own.bytes[OWN_36] = (uint8_t)(a->resume >> 8);
+        a->own.chain.stomped_at = a->resume;
         a->flags &= 0x7F;
     }
     a->anim_flags = (uint8_t)((a->anim_flags & 0x6F) | (head->anim_flags & 0x90));
@@ -127,7 +124,7 @@ static int fight_won(Actor *a)
 {
     g.play_starts++;
     a->flags |= 0x80;
-    if (a->own.bytes[PIECE_NUMBER] != LAST_PIECE) {
+    if (a->own.chain.number != LAST_PIECE) {
         a->resume = FW_STAY;
         return 1;
     }
@@ -164,7 +161,7 @@ int ChainPieceGone(Actor *a)
         follow_if_8(a);
         if (g.head_hit_frames)
             return 1;
-        if ((int8_t)g.chain_head->own.bytes[HEAD_HEALTH] >= 0)
+        if (g.chain_head->own.chain.health >= 0)
             return ChainPieceEnd(a);
         return fight_won(a);
     case FW_IDLE1:
@@ -222,7 +219,7 @@ int ChainPieceGone(Actor *a)
         if (g.chain_rise_speed < 0)
             return 1;
         g.head_anim = 0;
-        a->probe_at = 1;
+        a->list_done = 1;
         ActorListStart(a, CHAIN_SLIDE2, 0x01);
         a->resume = FC_IDLE1;
         return 1;

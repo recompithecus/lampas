@@ -7,13 +7,7 @@
 #include "actor/actor_own.h"
 #include "data/kinds_e_tables.h"
 
-/* its own bytes: +$40, the frames left of a step */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40 */
-} Kind21Own;
-
-static inline Kind21Own *own(Actor *a) { return (Kind21Own *)a->own.bytes; }
+static inline Kind21Own *own(Actor *a) { return &a->own.k21; }
 
 enum {
     STAY = ACTOR_RESUME_OWN,

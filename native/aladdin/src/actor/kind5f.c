@@ -6,8 +6,6 @@
 #include "actor/kinds_d.h"
 #include "player/player.h"
 
-#define LEFT OWN_40             /* frames left of its showing */
-
 /*
  * @routine 83:E465 Kind5FStart
  * WHAT IT DOES: Actor kind $5F: shows animation $07 for 31 frames, then
@@ -20,12 +18,12 @@ int Kind5FStart(Actor *a)
     if (a->resume == ACTOR_START) {
         a->flags = 0x10;
         AnimStart(a, a->spawn_byte);
-        a->own.bytes[LEFT] = 0x1F;
+        a->own.k5f.left = 0x1F;
         a->resume = ACTOR_RESUME_OWN;
         return 1;
     }
     AnimStep(a);
-    return --a->own.bytes[LEFT] ? 1 : ActorEndPlaced(a);
+    return --a->own.k5f.left ? 1 : ActorEndPlaced(a);
 }
 
 /* Kind $5F's second entry (state $80-$BF): the record goes on in kind

@@ -24,29 +24,12 @@
 #include "map/map.h"
 #include "video/video.h"
 
-/* its own bytes */
+/* its $07 */
 #define PLACE_BIT_FACING 0x01   /* $07: its facing */
 #define PLACE_FAST 0x08         /* $07: the faster charge, the leap of a wall */
 #define PLACE_CARRIER 0x10      /* $07: it carries a pot; it sees through walls */
-#define COUNT OWN_42            /* frames left of a step; the daze's frames */
-#define TURNS OWN_43            /* frames to the next turn while it looks about; while charging, the last picture
-                                   it sounded on */
-#define POT OWN_42              /* the carrier: its pot's record, an index in g.actors (+$42-$43) */
-#define SLOWED OWN_4E           /* nonzero once its charge has slowed below a pixel a frame */
-#define CHARGE_FRAMES OWN_4C    /* counts its charge's slowing frames */
-#define SIGNAL OWN_4F           /* the carrier: set by the pot: 1 it hit Aladdin, 2 it passed him */
-#define POT_PARENT OWN_40       /* the pot's +$40-$41: the carrier's record, an index in g.actors */
-
-static uint16_t own16(const Actor *a, unsigned at)
-{
-    return (uint16_t)(a->own.bytes[at] | a->own.bytes[at + 1] << 8);
-}
-
-static void own16_set(Actor *a, unsigned at, uint16_t v)
-{
-    a->own.bytes[at] = (uint8_t)v;
-    a->own.bytes[at + 1] = (uint8_t)(v >> 8);
-}
+/* its own bytes: own.k20 (kind_own.h) */
+static inline Kind20Own *own(Actor *a) { return &a->own.k20; }
 
 enum {
     ENDING_WAIT = ACTOR_RESUME_OWN, /* $07 $1F (the ending's scene): 32 frames before it walks */
@@ -83,8 +66,8 @@ static void beat_by_07(Actor *a)
 {
     uint8_t reach = (a->spawn_byte & 0x02) ? 0x28 : 0x20;
 
-    own16_set(a, OWN_44, reach);
-    own16_set(a, OWN_46, (uint16_t)(reach << 1));
+    own(a)->reach = reach;
+    own(a)->range = (uint16_t)(reach << 1);
 }
 
 /*
@@ -94,8 +77,8 @@ static void beat_by_07(Actor *a)
  */
 static void beat_40_80(Actor *a)
 {
-    own16_set(a, OWN_44, 0x40);
-    own16_set(a, OWN_46, 0x80);
+    own(a)->reach = 0x40;
+    own(a)->range = 0x80;
 }
 
 /*
@@ -104,7 +87,7 @@ static void beat_40_80(Actor *a)
  */
 static void beat_from_here(Actor *a)
 {
-    own16_set(a, OWN_40, pixels(a->x));
+    own(a)->beat_from = pixels(a->x);
 }
 
 /*
@@ -164,13 +147,14 @@ static bool seen_turn(Actor *a)
  * pixels from it toward him, at its height (12 lower when bit 3 of its
  * $07 is clear), for as many steps as whole 16-pixel spans between them,
  * an empty tile; none at all, and it does not see. Seen, it turns to face
- * him. Its +$48 the step, +$4C its sum, +$4A the steps left (its low byte
- * counted, as the original's).
+ * him. Its +$48 the step (line_step), +$4C its sum (line_at), +$4A the
+ * steps left (line_left; its low byte counted, as the original's).
  */
 static bool sees_line(Actor *a)
 {
     uint16_t d = (uint16_t)(pixels(a->x) - pixels(g.actors[0].x));
     uint16_t step = 0xFFF0;
+    Kind20Own *o = own(a);
     MapPoint p;
 
     if (d & 0x8000) {
@@ -179,18 +163,18 @@ static bool sees_line(Actor *a)
     }
     if (!(d >> 4))
         return false;
-    own16_set(a, OWN_4A, (uint16_t)(d >> 4));
-    own16_set(a, OWN_48, step);
-    own16_set(a, OWN_4C, 0);
+    o->line_left = (uint16_t)(d >> 4);
+    o->line_step = step;
+    o->line_at = 0;
     do {
-        own16_set(a, OWN_4C, (uint16_t)(own16(a, OWN_4C) + own16(a, OWN_48)));
-        p.x = (uint16_t)(pixels(a->x) + own16(a, OWN_4C));
+        o->line_at = (uint16_t)(o->line_at + o->line_step);
+        p.x = (uint16_t)(pixels(a->x) + o->line_at);
         p.y = pixels(a->y);
         if (!(a->spawn_byte & 0x08))
             p.y = (uint16_t)(p.y + 12);
         if (TileAt(a, &p))
             return false;
-    } while (--a->own.bytes[OWN_4A]);
+    } while (--o->line_left_low);
     return seen_turn(a);
 }
 
@@ -230,7 +214,7 @@ static int look_about(Actor *a)
 {
     (void)ActorOutOfWallProbe4(a);
     AnimStart(a, 0);
-    a->own.bytes[COUNT] = 0x10;
+    own(a)->count = 0x10;
     a->resume = LOOK_STILL;
     return 1;
 }
@@ -245,26 +229,26 @@ static int halt(Actor *a)
 }
 
 /* 83:998C: a charging frame on its feet: its step sounds; slowing once
-   COUNT is out, until it stops (halts). */
+   its count is out, until it stops (halts). */
 static int charge_on(Actor *a)
 {
-    if ((a->picture == 0x09 || a->picture == 0x0C) && a->picture != a->own.bytes[TURNS]) {
-        a->own.bytes[TURNS] = a->picture;
+    if ((a->picture == 0x09 || a->picture == 0x0C) && a->picture != own(a)->turns) {
+        own(a)->turns = a->picture;
         SoundQueueAdd(0x13);
     }
-    if (a->own.bytes[COUNT]) {
-        a->own.bytes[COUNT]--;
-        if (ActorSideOfPlayer(a) != a->facing && a->own.bytes[COUNT] >= 0x10)
-            a->own.bytes[COUNT] = 0x10;
+    if (own(a)->count) {
+        own(a)->count--;
+        if (ActorSideOfPlayer(a) != a->facing && own(a)->count >= 0x10)
+            own(a)->count = 0x10;
         a->resume = CHARGE;
         return 1;
     }
     ActorDecelerateX(a);
-    if (!a->own.bytes[SLOWED] && (a->speed_x & 0xFFFF) < 0x0100) {
-        a->own.bytes[SLOWED]++;
+    if (!own(a)->slowed && (a->speed_x & 0xFFFF) < 0x0100) {
+        own(a)->slowed++;
         AnimStart(a, 2);
     }
-    a->own.bytes[CHARGE_FRAMES]++;
+    own(a)->charge_frames++;
     if (a->speed_x & 0xFFFF) {
         a->resume = CHARGE;
         return 1;
@@ -301,7 +285,7 @@ static int charge_frame(Actor *a)
     }
     if (!wall_ahead(a))
         return charge_on(a);
-    if (!(a->spawn_byte & PLACE_FAST) || a->own.bytes[SLOWED] || map_ahead(a, 0, 0))
+    if (!(a->spawn_byte & PLACE_FAST) || own(a)->slowed || map_ahead(a, 0, 0))
         return halt(a);
     return airborne(a, -0x1A0, 0x10);    /* up 1.625 (the bytes $60 $FE $FF) */
 }
@@ -334,13 +318,13 @@ static int carrier_walks(Actor *a)
     return start_walk(a);
 }
 
-static Actor *pot_of(Actor *a) { return &g.actors[a->own.bytes[POT]]; }
+static Actor *pot_of(Actor *a) { return &g.actors[(uint8_t)own(a)->pot]; }    /* its low byte, as the original's */
 
 /*
  * @routine 83:9AC9 Kind20Carrier
  * WHAT IT DOES: Kind $20's guard with $07 bit 4: makes its pot (kind $42)
  * over its head (spawn point $20) and waits for Aladdin; none could be
- * made, it walks. The pot's +$40 and its POT name each other's records.
+ * made, it walks. The pot's +$40 and its +$42 (pot) name each other's records.
  * When the pot's record comes before its own, the two records are swapped
  * whole, the guard to wait in the pot's old record (at
  * Kind20CarrierWaits), and this record goes on as the pot, at Kind42Start
@@ -353,7 +337,7 @@ static int carrier(Actor *a)
     a->facing = a->flip = (uint8_t)(a->spawn_byte & 0x01);
     AnimStart(a, 6);
     a->spawn_at = 0x20;
-    a->own.bytes[SIGNAL] = 0;
+    own(a)->signal = 0;
     pot = ActorCreate(0x42);
     if (!pot)
         return carrier_walks(a);
@@ -366,10 +350,10 @@ static int carrier(Actor *a)
     if (pot < a) {
         Actor kept;
 
-        /* each names ITSELF before the swap (the original stores its own address in the pot's +$40 and the guard's POT
+        /* each names ITSELF before the swap (the original stores its own address in the pot's +$40 and the guard's pot
            word): the records' contents change places, so after it each names the other's record */
-        own16_set(pot, POT_PARENT, (uint16_t)(pot - g.actors));
-        own16_set(a, POT, (uint16_t)(a - g.actors));
+        pot->own.k42.carrier_link = (uint16_t)(pot - g.actors);
+        own(a)->pot = (uint16_t)(a - g.actors);
         a->resume = CARRIER_WAITS;
         kept = *pot;
         *pot = *a;
@@ -378,8 +362,8 @@ static int carrier(Actor *a)
            (the original's JMP Kind42Start) */
         return ActorRunAs(a, Kind42Start, ACTOR_START);
     }
-    own16_set(pot, POT_PARENT, (uint16_t)(a - g.actors));
-    own16_set(a, POT, (uint16_t)(pot - g.actors));
+    pot->own.k42.carrier_link = (uint16_t)(a - g.actors);
+    own(a)->pot = (uint16_t)(pot - g.actors);
     a->resume = CARRIER_WAITS;
     return 1;
 }
@@ -388,7 +372,7 @@ static int carrier(Actor *a)
 static int dazed_fall(Actor *a)
 {
     if (ActorOutOfGround(a)) {
-        a->own.bytes[COUNT] = 0x60;
+        own(a)->count = 0x60;
         a->resume = DAZED;
         return 1;
     }
@@ -470,37 +454,37 @@ int Kind20Start(Actor *a)
             if (!map_ahead7(a, found.kind == 0x0F ? 36 : 28) || wall_ahead(a))
                 return look_about(a);
         }
-        from = (uint16_t)(own16(a, OWN_40) + own16(a, OWN_44) - pixels(a->x));
-        if (from >= own16(a, OWN_46))
+        from = (uint16_t)(own(a)->beat_from + own(a)->reach - pixels(a->x));
+        if (from >= own(a)->range)
             return look_about(a);
         return 1;
     case LOOK_STILL:
         if (sees(a))
             return spotted(a);
-        if (--a->own.bytes[COUNT])
+        if (--own(a)->count)
             return 1;
         AnimStart(a, 1);
-        a->own.bytes[COUNT] = 0x40;
-        a->own.bytes[TURNS] = 0x11;
+        own(a)->count = 0x40;
+        own(a)->turns = 0x11;
         a->resume = LOOK_TURN;
         return 1;
     case LOOK_TURN:
         if (sees(a))
             return spotted(a);
-        if (!--a->own.bytes[TURNS]) {
-            a->own.bytes[TURNS] = 0x11;
+        if (!--own(a)->turns) {
+            own(a)->turns = 0x11;
             a->facing ^= 1;
         }
-        if (--a->own.bytes[COUNT])
+        if (--own(a)->count)
             return 1;
         AnimStart(a, 0);
-        a->own.bytes[COUNT] = 0x10;
+        own(a)->count = 0x10;
         a->resume = LOOK_STILL_AGAIN;
         return 1;
     case LOOK_STILL_AGAIN:
         if (sees(a))
             return spotted(a);
-        if (--a->own.bytes[COUNT])
+        if (--own(a)->count)
             return 1;
         AnimStart(a, 2);
         a->flip = a->facing;
@@ -513,8 +497,8 @@ int Kind20Start(Actor *a)
     case SPOT_GO:
         a->speed_x = (a->spawn_byte & PLACE_FAST) ? 0x180 : 0x120;
         a->accel_x = 0x08;
-        a->own.bytes[COUNT] = 0x80;
-        a->own.bytes[SLOWED] = 0;
+        own(a)->count = 0x80;
+        own(a)->slowed = 0;
         return charge_frame(a);
     case CHARGE:
         ActorMoveX(a);
@@ -579,7 +563,7 @@ int Kind20Start(Actor *a)
         }
         AnimStep(a);
         ActorPictureSend(a);
-        if (--a->own.bytes[COUNT])
+        if (--own(a)->count)
             return 1;
         a->flags |= 0x80;
         return halt(a);
@@ -607,9 +591,9 @@ int Kind20Start(Actor *a)
     case WATCH:
         if (pot_of(a)->state == ACTOR_STATE_FREE)
             return carrier_walks(a);
-        if (!a->own.bytes[SIGNAL])
+        if (!own(a)->signal)
             return 1;
-        if (a->own.bytes[SIGNAL] == 1) {
+        if (own(a)->signal == 1) {
             a->resume = LAUGH;
             return 0x20;
         }

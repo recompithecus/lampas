@@ -49,6 +49,7 @@ uint32_t speed_triple(uint8_t at);             /* the story figures' speeds, ent
 typedef struct MotionPreset {
     uint32_t speed_x, speed_y;
     uint8_t gravity;
+    uint8_t pad[3];             /* (stored in game.dat: no unnamed bytes) */
 } MotionPreset;
 MotionPreset motion_preset(uint8_t preset);
 

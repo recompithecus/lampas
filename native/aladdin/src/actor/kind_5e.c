@@ -3,13 +3,8 @@
  */
 #include "actor/actor_own.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left */
-} K5EOwn;
-
-static inline K5EOwn *k5e(Actor *a) { return (K5EOwn *)a->own.bytes; }
+/* its own bytes: own.k5e (kind_own.h) */
+static inline Kind5EOwn *k5e(Actor *a) { return &a->own.k5e; }
 
 enum { SHOW = ACTOR_RESUME_OWN };
 

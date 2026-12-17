@@ -23,7 +23,18 @@
 
 #include "nshvc/nshvc.h"
 #include "data/data.h"
+#include "data/video_tables.h"
 #include "video/slot_gfx.h"
+#include "video/video_art.h"
+#include "actor/kind_own.h"
+
+/* one cell of the text layer's map */
+typedef struct TextCell {
+    uint16_t tile;              /* the tile's number, 0-1023 */
+    uint8_t palette;            /* 0-7 */
+    uint8_t priority;           /* 1: in front of the other layers */
+    uint8_t hflip, vflip;
+} TextCell;
 
 /* ---- records ---- */
 
@@ -77,9 +88,8 @@ typedef struct Task {
             uint8_t single;         /* $0082: the one stage played alone (fewer than 50 items) */
         } ending_stages;
         struct {                /* EndingTextTask and EndingStageTextTask (game/ending.c): TextBandsReveal's and Conceal's
-                                   step and flip come first, as video/ keeps them */
+                                   step comes first, as video/ keeps it */
             uint8_t step;           /* the band pair being set */
-            uint8_t flip;           /* its low bit picks the buffer the next commit goes to */
             uint8_t timed;          /* $00F4: 14, the timed pages' place in the page tables; 0 the untimed captions */
             uint8_t waits;          /* the long waits left after the last page */
             uint16_t timer;         /* $00EF: frames the page is shown */
@@ -99,7 +109,7 @@ typedef struct Task {
         } video;
         struct {                /* the story's text task (game/story_text.c); its frames between characters
                                    are the slot's parameter, as the original's */
-            uint8_t palette;        /* +$07: the palette bits of the tile's high byte */
+            uint8_t palette;        /* +$07: the text's palette, 0-7 */
             uint8_t column;         /* +$08 */
             uint8_t row;            /* +$09: each two of the text layer's rows */
             uint16_t origin;        /* +$0A: the text layer's byte offset of the first row and column */
@@ -143,22 +153,26 @@ typedef struct Task {
         } waves;
         struct {                /* ColourBandTask (video/colour_bands.c) */
             uint8_t step;           /* +$06 of the slot: how far the lower bands are dimmed */
-            uint8_t buffer;         /* +$07: the buffer the bands are written to next (0 or 1) */
         } bands;
         struct {                /* window effect 6's opening (video/window_effects.c) */
             uint8_t unused_07;
             uint8_t lines;          /* +$08 of the slot: lines open */
             uint8_t half;           /* +$09: the half-height */
-            uint16_t edge_at;       /* the edges' offset (the original kept X on the stack across its waits; native only) */
+            uint16_t edge_row;      /* the line the edges are worked up from (the original kept its offset in X on the stack
+                                       across its waits; native only) */
         } opening;
         struct {                /* TextBandsReveal and TextBandsConceal (video/text_bands.c) */
             uint8_t step;           /* $F7 of the task's page: the band pair being set */
-            uint8_t flip;           /* $F9: its low bit picks the buffer the next commit goes to */
         } text_bands;
-        struct {                /* window effects 8-11 (video/window_effects.c) */
-            uint8_t channel;        /* the effect's channel */
-            uint8_t flip;           /* effect 8: which half (0 or $10) of the table it builds in */
-        } box;
+        struct {                /* window effect 10 (video/window_effects.c) */
+            uint8_t place;          /* its per-line effect's place (state.h's LineEffect), turned off as it closes */
+            uint8_t lines;          /* the window's lines over 2: the spot's line on the screen, halved, rounded up */
+        } spot;
+        struct {                /* window effect 11 (video/window_effects.c) */
+            uint8_t top;            /* the lines above the window */
+            uint8_t middle;         /* the window's lines over 2 */
+            uint8_t left;           /* its left edge (its right is the left's complement) */
+        } narrow;
         struct {                /* IrisCloseTask (video/iris_close_task.c) */
             uint16_t x;             /* the iris's centre (the original kept them at $00BF and $00C1) */
             uint16_t y;
@@ -190,12 +204,35 @@ typedef struct Actor {
     uint8_t facing;             /* +$14: 0 right (x grows), else left */
     uint8_t flip;               /* +$15: how it is drawn: bit 0 set, turned left (its sprites mirrored, a child's spawn point to its left); mostly equal to facing (1 left), though some code turns only facing */
     DataRef probes;             /* +$16-$17: its probe list (map/'s collision tests read it: map/map.h) */
-    uint8_t probe_at;           /* +$18: the probe the next test uses, a byte offset in the list (4 a probe) */
-    int32_t speed_x;          /* +$19-$1B: 16.8, along the facing */
-    uint8_t accel_x;            /* +$1C: added to or taken from speed_x (fraction) */
-    int32_t speed_y;            /* +$1D-$1F: 16.8, down positive */
-    uint8_t accel_y;            /* +$20: gravity (fraction) */
-    uint8_t spawn_at;           /* +$21: where it spawns a child, an index into the spawn offsets */
+    union {
+        uint8_t probe_at;       /* +$18: the probe the next test uses, a byte offset in the list (4 a probe) */
+        uint8_t list_done;      /* +$18, a piece of the chain (kinds $73-$75: chain_followers.c, kind_steps.c): counted up once it has finished (ActorListAllDone's test) */
+    };
+    union {
+        int32_t speed_x;        /* +$19-$1B: 16.8, along the facing */
+        int32_t start_x;        /* +$19-$1A, a course platform (kind $47, course_platform.c): its x pixels as the frame began */
+        uint16_t way_back;      /* +$19-$1A, the block platform (kind $68, kind68.c): 0 on its way out, 1 on its way back (the low word alone) */
+    };
+    union {
+        uint8_t accel_x;        /* +$1C: added to or taken from speed_x (fraction) */
+        uint8_t last_direction; /* +$1C, a course platform: the direction its animation was last started by ($FF none) */
+        uint8_t leg_blocks;     /* +$1C, the block platform: the block steps left of its leg */
+    };
+    union {
+        int32_t speed_y;        /* +$1D-$1F: 16.8, down positive */
+        int32_t start_y;        /* +$1D-$1E, a course platform: its y pixels as the frame began */
+        uint16_t rider_x;       /* +$1D-$1E, the block platform: Aladdin's x pixels as its wait began (the low word alone) */
+    };
+    union {
+        uint8_t accel_y;        /* +$20: gravity (fraction) */
+        uint8_t course_speed;   /* +$20, a course platform: its speed along the course */
+        uint8_t rider_pause;    /* +$20, the block platform: frames after Aladdin leaves it before it carries him again */
+    };
+    union {
+        uint8_t spawn_at;       /* +$21: where it spawns a child, an index into the spawn offsets */
+        uint8_t holds;          /* +$21, an actor that takes hold of Aladdin (ActorHoldPlayer): nonzero while it holds him */
+        uint8_t drop_number;    /* +$21, a drop of FlagDropThree (kind $30): its number, 2 down to 0, which picks its fall */
+    };
     uint16_t picture_gfx;       /* +$22: the frame's picture's place in g.actor_pictures (the original kept $2000 more: its work-RAM address) */
     uint16_t anim_table;        /* +$24: its set's animation table, in the animation data */
     uint8_t frame_time;         /* +$26: frames the frame has left */
@@ -222,38 +259,20 @@ typedef struct Actor {
     uint8_t on_screen;          /* native: set by ActorsInView with the in-view flag (bit 6 of flags): the original's own 256 x 224 view box holds the
                                    range point, as that flag meant at the original's view; see ACTOR_ON_SCREEN */
     DataRef own_pictures;       /* +$29-$2A, for the kinds that send their own pictures: the list ActorPictureSend sends them
-                                   from (the original's word in the data bank); those kinds' +$29 is this, the others' own.bytes */
-    union {
-        /* the bytes each kind keeps for itself; each kind's named view is
-           in actor/ (actor_own.h; tools/state_fields.csv lists them) */
-        uint8_t bytes[32];      /* +$0A, $11, $13, $16-$18, $29-$2A, $35-$36, $3A-$49, $4C-$4F, $4A-$4B: in record order, then the stream's two bytes, which a kind that keeps no stream uses for its own */
-    } own;
+                                   from (the original's word in the data bank); those kinds' +$29 is this, the others' own (kind_own.h) */
+    ActorOwn own;               /* +$0A, $11, $13, $16-$18, $29-$2A, $35-$36, $3A-$49, $4C-$4F, $4A-$4B: the bytes each kind keeps for itself, in record order, then the stream's two bytes, which a kind that keeps no stream uses for its own; each kind's view of them is in actor/kind_own.h */
 } Actor;
+
+_Static_assert(offsetof(Actor, own) == offsetof(Actor, own_pictures) + sizeof(DataRef),
+               "own's views keep it where the plain 32 bytes were: right after own_pictures");
+
+/* the own bytes by place (kind_own.h's order), for the developer tools alone */
+static inline uint8_t *actor_own_raw(Actor *a) { return a->own.raw; }
 
 #define DRAW_LIST_MAX 192       /* the most a draw list can hold: 32 at 256 x 224, 32 x the view's area up to this (draw_count is a byte) */
 #define ACTOR_RECORDS 36        /* the player's and 35 more: $08DB to $141A */
 #define ACTOR_POOL_SIZE 28      /* the records from $0B5B */
 #define ACTOR_POOL_B_SIZE 5     /* the records from $09CB */
-
-/* A record of the VRAM queue ($085A, 8 bytes each): one copy to video
-   memory the NMI made. 16 fit before the player's record ($08DB). */
-typedef struct VramQueueEntry {
-    uint32_t to;                /* +$00: the VRAM word address, which video/ turns into its object (VRAM_SLOT_TILES on: a slot past the original's four) */
-    const uint8_t *from;        /* +$02-$04: the source, the game's own array or cartridge data */
-    uint16_t bytes;             /* +$05: how many */
-    uint8_t step;               /* +$07: how the address steps: bit 7 after the high byte, bits 0-1 by how much */
-} VramQueueEntry;
-
-#define VRAM_QUEUE_SIZE 16
-
-/* A record of the tile-block queue ($1B44, 10 bytes each): four map words
-   at a VRAM address. 16 fit before its length at $1BE4. */
-typedef struct TileBlock {
-    uint16_t to;                /* +$00: the VRAM word address */
-    uint16_t words[4];          /* +$02: the four map words */
-} TileBlock;
-
-#define TILE_BLOCK_QUEUE_SIZE 16
 
 /* A queued change of a map tile ($071D, 8 bytes each), made by
    TileChangesApply: 32 fit before $0821; the original checks no bound. */
@@ -268,11 +287,11 @@ typedef struct TileChange {
 #define SCREEN_MAP_PLACES 1024      /* 32 x 32 */
 #define BLOCK_SOURCES_SIZE 40       /* the most screens a level builds (40, from the map headers) */
 /* One of a scroll layer's four edges (+$00 left, +$0A right, +$14 top,
-   +$1E bottom of its record, 10 bytes each): a place in its video map and
-   the same place in the level's map. Its +$06 is read and written by
-   nothing. */
+   +$1E bottom of its record, 10 bytes each): a cell of its video map (64 x 32
+   cells, two screens across) and the same place in the level's map. */
 typedef struct ScrollEdge {
-    uint16_t tilemap;           /* +$00: its map word address: column bits 0-4, row 5-9, the second screen bit 10, the layer's base */
+    uint8_t column;             /* its video map cell: column 0-63 (32 up: the second screen) */
+    uint8_t row;                /* row 0-31 */
     uint16_t map;               /* +$02: its screen's place in the screen map (g.block_map), a byte offset: 2 across, $40 down */
     uint16_t block;             /* +$04: its metatile in the screen, a byte offset: 2 across, $20 down */
     uint16_t half;              /* +$08: its tile in the metatile: 2 the right half, 4 the bottom */
@@ -285,9 +304,6 @@ typedef struct ScrollLayer {
     ScrollEdge edge[4];         /* +$00: left, right, top, bottom */
     uint16_t column_length;     /* +$28: tiles a column draws */
     uint16_t row_length;        /* +$2A: tiles a row draws */
-    uint16_t tilemap_base;      /* +$2E: bits every map word of the layer carries */
-    uint16_t tilemap_mask;      /* +$30: the map word bits a position gives */
-    uint16_t screen_flip;       /* +$32: map bits a row step past the top or bottom flips */
     uint16_t drawn_x;           /* +$34: the x its drawn tiles reach to */
     uint16_t drawn_y;           /* +$36: the y its drawn tiles reach to */
     uint8_t column_side;        /* +$38: the side of the column being drawn: 0 right, 1 left */
@@ -300,10 +316,10 @@ typedef struct ScrollLayer {
     DataRef metatiles;          /* +$4C: the level's metatiles' bank (LayerSetup: the bank LevelMapBuild left at $005C) */
     uint8_t edges;              /* +$4F: the edges it draws: 1 right, 2 left, 4 bottom, 8 top */
     uint8_t column_parts;       /* +$50: a drawn column to copy: 1, or 2 past 32 tiles */
-    uint16_t column_to;         /* +$51: its map word address */
+    uint8_t column_at;          /* its video map column (its top: row 0) */
     uint16_t column[32];        /* +$53: its tiles, a ring from its row */
     uint8_t row_parts;          /* +$D3: a drawn row to copy: 2, the two screens */
-    uint16_t row_to;            /* +$D4: its map word address */
+    uint8_t row_at;             /* its video map row (its start: column 0, both screens) */
     uint16_t row[64];           /* +$D6: its tiles, a ring from its column */
 } ScrollLayer;
 
@@ -328,30 +344,20 @@ typedef struct LayerEdge {
     uint8_t side;               /* +$02: 0 right or down, 1 left or up */
 } LayerEdge;
 
-/* The maps and tile sets a layer can show; video/ makes them (video.h
-   gives the video addresses of each). */
-typedef enum {
-    VIDEO_MAP_BACK,             /* the original's $4000, 64 x 32: BG2's */
-    VIDEO_MAP_FRONT,            /* $4800, 64 x 32: BG1's */
-    VIDEO_MAP_TEXT,             /* $5C00, 32 x 32: BG3's, BG1's on the title */
-    VIDEO_MAP_BACK_TALL,        /* $3800, 64 x 64 (pages $3800, $3C00, $4000, $4400): BG2's in level 7 */
-    VIDEO_MAP_KINDS
-} VideoMap;
+/* a piece of unpacked graphics that is loaded (video/unpack.c): which, and the places the cartridge's copy and upload
+   tables name its bytes by */
+typedef enum { GRAPHICS_SET, GRAPHICS_ANIM_SET, GRAPHICS_LEVEL_TILES, GRAPHICS_LEVEL_KEPT } GraphicsKind;
+#define GRAPHICS_LOADED 128
+typedef struct LoadedGraphics {
+    uint16_t place, length;     /* the tables' places it covers */
+    uint16_t skip;              /* the piece's byte at `place` */
+    uint16_t id;                /* the set, animation set or level */
+    uint8_t what;               /* GraphicsKind */
+    uint8_t part;               /* GRAPHICS_LEVEL_TILES: which part */
+} LoadedGraphics;
 
-typedef enum {
-    VIDEO_TILES_LOW,            /* 4bpp from video address 0 (a base nibble of 0) */
-    VIDEO_TILES_HIGH,           /* 4bpp from $5000 (nibble 5); the sprites' are its tiles 256 on */
-    VIDEO_TILES_TEXT,           /* 2bpp from $5000: BG3's (nibble 5) */
-    VIDEO_TILE_KINDS
-} VideoTiles;
+/* The maps and tile sets a layer can show (VideoMap, VideoTiles) are video/video_art.h's. */
 
-/* A record of the single video words list ($0619, 4 bytes each). */
-typedef struct VramWord {
-    uint16_t to;                /* +$00: the VRAM word address */
-    uint16_t word;              /* +$02 */
-} VramWord;
-
-#define VRAM_WORDS_SIZE 64      /* the upload sends count * 4 bytes as one byte's length (80:884C), so 63 at most */
 /* A value sequence ($1645 + 16 n, ten; level/sequences.c): a list of
    words, each held for some frames. Its new-word byte (+$04) and its word
    (+$08), the VRAM list it names, are video's g.vram_list_pending[n] and
@@ -367,27 +373,82 @@ typedef struct Sequence {
     uint8_t started;            /* +$0C: nonzero once started */
 } Sequence;
 
-/* A per-line effect (the original's HDMA channel 1-7): what it changes and
-   where its table is. The table is the game's, in g.line_data (the original's
-   $7E:F400-$7E:F9FF), as the original builds it: runs of a line count (bit 7:
-   a value each line; 0 ends) and either the value (direct) or a pointer to
-   it in $7E (indirect); video_draw reads it each picture, as the original's
-   NMI restarted every channel at its table each frame. */
+/* The per-line effects (video/lines.c): an effect gives some of the picture's settings a value line by line. Each
+   is set up in one of seven places, numbered 1-7 as the original's (whose $03B6 holds a bit for each place shown),
+   and the picture applies those shown in their places' order: where two set the same thing on a line, the later
+   place's shows. The levels' own tables take places 1-3 (level 6's drifting backdrop bands 2), the backdrop's bands
+   4, the ending's text bands 5, the colour bands 7, and a window effect the highest of 4-7 not shown
+   (video/window_effects.c). */
 typedef enum {
-    LINE_TM, LINE_TS, LINE_PALETTE, LINE_BG1_Y, LINE_BG2_X, LINE_BG3_Y, LINE_WINDOW1, LINE_WINDOW2,
-    LINE_MODE, LINE_M7_A, LINE_FIXED, LINE_WINDOW_USE_BG34, LINE_TARGETS
-} LineTarget;
+    LINES_NONE,
+    LINES_LEVEL6_LAYERS,        /* level 6's main-screen layers, from its table (data/video_tables.c) */
+    LINES_LEVEL11_MODE,         /* level $11's modes, from its table */
+    LINES_LEVEL11_BG3_Y,        /* level $11's BG3 y, from its table */
+    LINES_LEVEL11_LAYERS,       /* level $11's main-screen layers, from its table */
+    LINES_BACKDROP_BANDS,       /* the backdrop's x by bands (video/parallax.c): g.backdrop_band_x */
+    LINES_TEXT_BANDS,           /* the ending's text bands (video/text_bands.c): g.text_band_use */
+    LINES_COLOUR_BANDS,         /* level 6's colour bands (video/colour_bands.c): g.colour_bands */
+    LINES_CIRCLE_WINDOW,        /* window effect 2: window 1 the circle's (video/circle_wipe.c): g.circle_window */
+    LINES_WAVES_WINDOW,         /* window effects 3 and 6: window 1 the waves' (video/window_effects.c): g.waves_window */
+    LINES_MODE_BAND,            /* window effects 4 and 7: a band of Mode 7: g.mode_band */
+    LINES_BOXES_WINDOW,         /* window effect 8: window 1 round two places of the level: g.boxes_window */
+    LINES_LOWER_SPRITES,        /* window effect 9: the sprites on the sub screen above a line of the level: g.lower_sprites */
+    LINES_SPOT_WINDOW,          /* window effect 10: window 2 round a spot of the level: g.spot_window */
+    LINES_NARROW_WINDOW,        /* window effect 11: window 2 narrowing: g.narrow_window */
+    LINES_SPRITE_BAND           /* window effect 12: the sprites on the main screen in a band: g.sprite_band */
+} LineEffect;
 
-typedef struct LineChannel {
-    uint8_t target;             /* LineTarget */
-    uint8_t direct;             /* the values are in the table itself (else it points at them) */
-    uint16_t table_at;          /* the table's offset in g.line_data; channels 4-7 take g.line_table_at's each frame */
-    DataRef cart;               /* nonzero (.at): the table is in the cartridge (the original's A1T and bank an address of the
-                                   cartridge: a level's own tables), read from there; table_at is not used. A table in either
-                                   place may point (indirect) at g.line_data or g.text_band_values */
-} LineChannel;
+#define LINE_PLACES 8           /* places 1-7 (0 is not one) */
 
-#define LINE_DATA_SIZE 0x600
+/* g.line_effects_on: each place's bit, its effect shown */
+#define LINES_ON(place) (1u << (place))
+enum {
+    LINES_ON_LEVEL_1 = LINES_ON(1),     /* place 1: level 6's layers, level $11's modes */
+    LINES_ON_LEVEL_2 = LINES_ON(2),     /* 2: level 6's drifting backdrop bands, level $11's BG3 y */
+    LINES_ON_LEVEL_3 = LINES_ON(3),     /* 3: level $11's main-screen layers */
+    LINES_ON_BACKDROP = LINES_ON(4),    /* 4: the backdrop's bands, or a window effect */
+    LINES_ON_TEXT_BANDS = LINES_ON(5),  /* 5: the ending's text bands, or a window effect */
+    LINES_ON_WINDOW = LINES_ON(6),      /* 6: a window effect */
+    LINES_ON_COLOUR_BANDS = LINES_ON(7) /* 7: level 6's colour bands, or a window effect */
+};
+
+/* a window's edges line by line, in the original's columns (a left edge past the right: no window on the line) */
+typedef struct LinesWindow {
+    uint8_t left[PICTURE_LINES];
+    uint8_t right[PICTURE_LINES];
+} LinesWindow;
+
+/* the layers a screen shows line by line: the engine's per-line fields, 1 shown and 0 not */
+typedef struct LinesLayers {
+    int32_t bg[4][PICTURE_LINES];
+    int32_t sprites[PICTURE_LINES];
+} LinesLayers;
+
+/* the picture's mode line by line and what comes with it: the engine's per-line fields */
+typedef struct LinesMode {
+    int32_t mode[PICTURE_LINES];
+    int32_t bg3_priority[PICTURE_LINES];
+    int32_t tile_size[4][PICTURE_LINES];    /* BG1-4's: 8 or 16 */
+    uint8_t modes;              /* a bit per mode some line is in */
+    uint8_t other_mode;         /* the first line's mode that is not Mode 7 (the tiles' depth on a Mode 7 screen); $FF none */
+} LinesMode;
+
+/* the fixed colour line by line: each channel's level, or -1 where the lines take the frame's (g.fixed_red ...) */
+typedef struct LinesColour {
+    int8_t red[PICTURE_LINES];
+    int8_t green[PICTURE_LINES];
+    int8_t blue[PICTURE_LINES];
+} LinesColour;
+
+#define DRIFT_BANDS 11          /* level 6's drifting backdrop bands (data/level_tables.h's BANDS) */
+
+/* A sound request the game queued (audio/sound.h): an effect below $F0, else the driver's own; a fade's speed */
+typedef struct SoundRequest {
+    uint8_t command;
+    uint8_t speed;
+} SoundRequest;
+
+#define SOUND_REQUESTS 16
 
 /* ---- the state ---- */
 
@@ -409,22 +470,22 @@ typedef struct GameState {
     uint8_t action_pressed[4];  /* $0387: per action, 1 when one of its buttons was just pressed */
     uint8_t play_mode;          /* $0331: 0 the pads; 2 a demo, the pad read from its script (1, the recorder, never on retail) */
     uint16_t demo_input_at;     /* $033B: the demo's next pad entry, a byte offset into its script */
-    uint8_t demo_buttons;       /* $033D: the demo's pad 1 high byte */
+    uint16_t demo_buttons;      /* $033D: the demo's buttons for pad 1 (its script's directions, Start, Select, Y and B) */
     uint8_t demo_input_frames;  /* $033E: frames left on that entry */
     uint8_t demo_number;        /* $033F: the demo being played; also the stage per-stage tables are indexed by (wram.h's V_033F) */
 
-    /* -- audio: the S-CPU's sound queue -- */
-    uint8_t sound_queue_read;   /* $03BB: the next command to send (0-31) */
-    uint8_t sound_queue_write;  /* $03BD: where the next command goes (0-31) */
-    uint8_t sound_queue[32];    /* $03BF: the ring of command bytes */
+    /* -- audio: the game's sound requests -- */
+    uint8_t sound_request_read;     /* the next request to send (the original's queue at $03BB-$03DE held them as bytes) */
+    uint8_t sound_request_write;    /* where the next request goes */
+    SoundRequest sound_requests[SOUND_REQUESTS];    /* a ring; a fade's speed is in its request */
     uint8_t sound_special;      /* $03F8: the last special command queued ($F0, $F2, $F5, $F6) */
 
     /* -- video: the picture draw reads (the NMI's shadows, by meaning) -- */
     uint8_t brightness;         /* $03B8 bits 0-3 */
     uint8_t blank;              /* $03B8 bit 7 */
-    uint8_t nmi_on;             /* $03B7 bit 7: the NMI's work runs */
+    uint8_t frame_work_on;      /* $03B7 bit 7: the per-frame work runs (task countdown, frame count, sound send, the picture sent); off while a screen is set up */
     uint8_t split_on;           /* $03B7 bits 4-5 nonzero: the screen turns on at the IRQ's line */
-    uint8_t line_effects_on;    /* $03B6: a bit per effect, by the original's HDMA channel (1-7) */
+    uint8_t line_effects_on;    /* $03B6: a bit per place (1-7) whose per-line effect is shown (LINES_ON_*) */
     uint8_t main_layers;        /* $0399: bits 0-3 BG1-BG4, bit 4 sprites, on the main screen */
     uint8_t sub_layers;         /* $039A: on the sub screen */
     uint8_t window_main;        /* $038B: the layers the windows mask on the main screen */
@@ -447,12 +508,25 @@ typedef struct GameState {
     uint8_t fixed_blue;         /* $03B4 bits 0-4 */
     uint8_t mosaic_size;        /* $03B1 bits 4-7 */
     uint8_t mosaic_layers;      /* $03B1 bits 0-3 */
-    LineChannel line_channel[8]; /* by the original's HDMA channel; g.line_effects_on's bit n turns channel n on */
     uint8_t text_bands[16];     /* $1C8E: the text bands' window bytes (video/text_bands.c) */
-    uint8_t text_band_values[32]; /* $1C9E and $1CAE: the two buffers TextBandsCommit hands the line effect's channel */
-    uint8_t line_data[LINE_DATA_SIZE]; /* $7E:F400-$7E:F9FF: the per-line effects' tables and data (the window edges at
-                                   $F800 among them; from $F800 the parallax keeps its bands' positions) */
-    uint8_t line_channels_kept; /* $03B5 high nibble: channels 4-7 other code keeps, not for the window effects */
+
+    /* -- video: the per-line effects (LineEffect; video/lines.c draws them) -- */
+    uint8_t line_effect[LINE_PLACES]; /* the effect set up in each place (LineEffect), shown by g.line_effects_on */
+    uint32_t line_effects_made; /* a bit per LineEffect whose lines are made (as it starts, or at its first frame);
+                                   GameRamClear clears it as the original cleared the RAM its tables were in, and an
+                                   effect whose lines are not made sets nothing. The levels' and the text bands'
+                                   tables are the cartridge's: always made */
+    int32_t text_band_use[2][PICTURE_LINES]; /* the text bands as last committed: BG3's and BG4's window use on each
+                                   line, the engine's bits (the frame's logic added as drawn) */
+    LinesColour colour_bands;   /* level 6's colour bands (video/colour_bands.c) */
+    LinesWindow circle_window;  /* the circle wipe's window (video/circle_wipe.c) */
+    LinesWindow waves_window;   /* window effects 3 and 6's: the window the waves move (video/window_effects.c) */
+    LinesWindow boxes_window;   /* window effect 8's */
+    LinesWindow spot_window;    /* window effect 10's (made while its spot is on the screen) */
+    LinesWindow narrow_window;  /* window effect 11's */
+    int32_t lower_sprites[PICTURE_LINES]; /* window effect 9's: the sprites on the sub screen (1) or not (0) */
+    LinesMode mode_band;        /* window effects 4 and 7's */
+    LinesLayers sprite_band;    /* window effect 12's: the main screen's layers */
     uint32_t bg_x[3];           /* $19EC, every 8 bytes: BG1-3's x, 24.8: the pixels the middle two bytes */
     uint32_t bg_y[3];           /* $19F0, every 8 bytes: BG1-3's y, 24.8, as bg_x */
     VideoMap bg_map[3];         /* $03A0-$03A2: BG1-3's map (its size comes with it) */
@@ -475,14 +549,12 @@ typedef struct GameState {
     uint8_t split_line;         /* $1C7D: the IRQ's line; 0: line 8 */
     uint8_t mode7_how;          /* $0829: 0 the matrix not sent, 1 each element scaled first, 2 as it is */
     uint8_t mode7_scale[4];     /* $0825-$0828: a's, b's, c's and d's scale, 256ths (negated as the original's multiplier took it) */
-    uint8_t frame_ready;        /* $0857: nonzero, the frame's sprites, VRAM queue and layer edges go to the picture */
-    uint8_t uploads_held;       /* $0403: nonzero, the value sequences' lists wait (the NMI clears it) */
-    uint8_t vram_words_pending; /* $0616: nonzero, the single words go */
-    uint8_t vram_words_count;   /* $0617 */
-    VramWord vram_words[VRAM_WORDS_SIZE]; /* $0619 */
-    uint8_t unpacked[57344];    /* $7F:0000-$7F:DFFF: graphics unpacked from the cartridge, at the original's places */
+    uint8_t frame_ready;        /* $0857: nonzero, the frame's sprites and layer edges go to the picture */
+    uint8_t uploads_held;       /* $0403: nonzero, the value sequences' tiles wait (cleared at each frame's end) */
+    LoadedGraphics loaded_graphics[GRAPHICS_LOADED]; /* the unpacked graphics that are loaded (video/unpack.c) */
+    uint8_t loaded_graphics_count;
     uint8_t sprites_take_bg2_shift; /* $1A16: 8, the sprites move with BG2's shifts ($1A20, $1A24); 0 BG1's */
-    uint16_t unpack_next;       /* $006B: where in unpacked the next kept part or actor set's graphics go */
+    uint16_t unpack_next;       /* $006B: the tables' place the next actor set's graphics are loaded at */
     uint16_t bg1_x_shift;       /* $1A18: added to BG1's x as it goes to the picture */
     uint16_t layer_offset_y;    /* $1A1C: added to BG1's y */
     uint16_t bg2_x_shift;       /* $1A20 */
@@ -495,19 +567,11 @@ typedef struct GameState {
     uint8_t palette_upload;     /* $0844: nonzero, the palette goes to the picture */
     uint16_t palette_saved[PALETTE_ENTRIES];/* $0406: colours kept to fade from */
     uint16_t palette_saved_at;  /* $0606: the first colour kept, a byte offset */
-    uint16_t text_map[32 * 32]; /* $7E:D800: the text layer's map */
+    TextCell text_map[32 * 32]; /* $7E:D800: the text layer's map, a cell each, row by row */
     uint8_t text_map_upload;    /* $0835: nonzero, the text map goes to its object */
-    uint16_t text_upload_to;    /* $03DF: the VRAM word address it goes to */
-    uint16_t text_upload_bytes; /* $03E1 */
+    uint16_t text_upload_bytes; /* $03E1: how much of it goes, in bytes from its start */
     uint8_t text_parts_pending[3]; /* $0836: nonzero, that part of the text map goes */
     uint16_t sprite_count;      /* replaces the sprite table's free count and cursors ($084D, $0852, $0854); the table ($7E:FA80, $7E:FC80) is video/oam.c's list */
-    uint8_t vram_upload_number; /* $0834: nonzero, the number of a fixed upload to make */
-    uint8_t vram_queue_pending; /* $0858: nonzero, the queue is ready */
-    uint8_t vram_queue_count;   /* $0859 */
-    VramQueueEntry vram_queue[VRAM_QUEUE_SIZE]; /* $085A */
-    uint8_t tile_blocks_pending;/* $1BE6 */
-    uint16_t tile_blocks_count; /* $1BE4: the original keeps its length in bytes, 10 a record */
-    TileBlock tile_blocks[TILE_BLOCK_QUEUE_SIZE]; /* $1B44 */
     uint8_t vram_list_pending[10]; /* $1649 + $10 n: the value sequence's new-word byte ($04 of its record at $1645 + $10 n): nonzero, upload its list */
     DataRef vram_list[10];      /* $164D + $10 n: its word ($08), the list of uploads (bank $80) */
     ScrollLayer layers[2];      /* $1738 the play field, $188E the backdrop */
@@ -531,9 +595,10 @@ typedef struct GameState {
     /* -- video: the parallax (video/parallax.c) -- */
     uint16_t backdrop_stage;    /* $0841: PlayField3Stages's stage, times 2 */
     uint16_t backdrop_offset_y_high; /* $1A2D-$1A2E: backdrop_offset_y's high word (BackdropFollowOffsetY adds 4 bytes) */
-    uint16_t band_table_buffer; /* $03FC: which of the two band tables BandTable wrote last (0 or 2) */
-    uint16_t line_table_at[4];  /* $0350: channels 4-7's tables, as their offset in g.line_data (the original's
-                                   $F400 + it), which the NMI restarts each channel at */
+    uint16_t backdrop_band_x[PICTURE_LINES]; /* the backdrop's x on each line, by its bands (BandTable's or
+                                   ParallaxDrift's): the per-line effect LINES_BACKDROP_BANDS */
+    uint32_t band_position[DRIFT_BANDS]; /* $7E:F800 + 4 n: their positions, 16.8 from the fraction byte, a byte past */
+    uint16_t band_speed[DRIFT_BANDS]; /* $7E:F900 + 4 n: their speeds, in 256ths, added each frame (BandsSpeedUpTask's) */
 
     /* -- level and map -- */
     uint16_t level;             /* $035E: the level being played */
@@ -738,7 +803,7 @@ typedef struct GameState {
     uint8_t actor_pictures[24576]; /* $7E:2000: the level's sets' picture lists (at most 22,329 B, levels 0-63); picture_gfx is an offset here */
     uint16_t anim_data[2048];   /* $7E:B000: the level's sets' animation tables and frames (at most 1,219 words): time low, picture high */
     /* by kind, its sprite graphics in the level */
-    uint16_t kind_gfx_at[256];  /* $7F:E500: where its graphics were unpacked, in video's unpack buffer */
+    uint8_t kind_gfx_set[256];  /* $7F:E500: the animation set whose graphics are loaded for it (video/unpack.c); 0 none */
     uint32_t kind_look[256];    /* $7F:E700: its sprite attributes (palette in bits 9-11); bit 15 set once loaded; bits 16 up its slot when 5 or more */
     uint8_t kind_extra_slots[256]; /* $7F:E900: the palette slots it needs past its first (0-2) */
     uint8_t kind_palette[256];  /* $7F:EA00: its palette among the actors' palettes, by its placements' variant */

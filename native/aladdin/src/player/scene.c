@@ -50,8 +50,8 @@ static int start_dropped(Actor *a)
     a->facing = 0;
     a->flip = 0;
     ActorMotionPreset(a, 0x4D);
-    POSE_FRAMES(a) = 0;
-    POSE_TIMER(a) = 0;
+    a->own.player.pose_frames = 0;
+    a->own.player.pose_timer = 0;
     return next_frame(a, P_DROPPED_FRAME);
 }
 
@@ -191,18 +191,18 @@ static int jump_in(Actor *a)
     a->flip = 0;
     PlayerMoveStart(a, 0x02);
     ActorSpeedXSet(a, 0x03);
-    WAIT_FRAMES(a) = 0x18;
+    a->own.player.wait_frames = 0x18;
     return next_frame(a, P_JUMP_IN_WALK);
 }
 
 static int jump_in_walk(Actor *a)
 {
     ActorMoveX(a);
-    if (--WAIT_FRAMES(a))
+    if (--a->own.player.wait_frames)
         return 1;
     ActorMotionPreset(a, 0x4D);
-    POSE_FRAMES(a) = 0;
-    POSE_TIMER(a) = 0;
+    a->own.player.pose_frames = 0;
+    a->own.player.pose_timer = 0;
     return next_frame(a, P_DROPPED_FRAME);
 }
 
@@ -242,15 +242,15 @@ static int walk_out_cue(Actor *a)
     if (!(g.scene_cue & 0x80))
         return 1;
     PlayerMoveStart(a, 0x02);
-    POSE_FRAMES(a) = 0;
-    g.actors[1].own.bytes[OWN_4D] = 0x03;
+    a->own.player.pose_frames = 0;
+    g.actors[1].own.guard.state = 0x03;     /* the escort (a guard): its wait's state 3, idle */
     return next_frame(a, P_WALK_OUT_ON);
 }
 
 static int walk_out_on(Actor *a)
 {
     ActorMoveX(a);
-    if (--POSE_FRAMES(a))
+    if (--a->own.player.pose_frames)
         return 1;
     SoundQueueF6With1();
     TaskCreate(SCENE_SLOT, 0x04, TASK_ENTRY_BRIGHTNESS_DOWN);
@@ -324,14 +324,14 @@ static int land_back(Actor *a)
     g.scene_cue_first++;
     PlayerMoveStart(a, 0x03);
     a->speed_x = 2 << 8;
-    POSE_FRAMES(a) = 0x80;
+    a->own.player.pose_frames = 0x80;
     return next_frame(a, P_LAND_WALK);
 }
 
 static int land_walk(Actor *a)
 {
     ActorMoveX(a);
-    if (--POSE_FRAMES(a))
+    if (--a->own.player.pose_frames)
         return 1;
     g.progress_stage++;
     g.scene_exits++;
@@ -462,14 +462,14 @@ static int cued_pose(Actor *a)
     if (!g.rise_sounded)
         return 1;
     anim_send(a, 0x1C);
-    POSE_FRAMES(a) = CUED_LOOK_FRAMES;
+    a->own.player.pose_frames = CUED_LOOK_FRAMES;
     return next_frame(a, P_CUED_LOOK);
 }
 
 static int cued_look(Actor *a)
 {
     anim_step(a);
-    if (--POSE_FRAMES(a))
+    if (--a->own.player.pose_frames)
         return 1;
     g.scene_exits++;
     return wait_then(a, P_CUED_LOOKED, CUED_PAUSE_FRAMES);
@@ -489,14 +489,14 @@ static int cued_run(Actor *a)
     move_step(a);
     if (!g.close_count)
         return 1;
-    POSE_FRAMES(a) = CUED_RUN_ON_FRAMES;
+    a->own.player.pose_frames = CUED_RUN_ON_FRAMES;
     return next_frame(a, P_CUED_RUN_ON);
 }
 
 static int cued_run_on(Actor *a)
 {
     move_step(a);
-    if (--POSE_FRAMES(a))
+    if (--a->own.player.pose_frames)
         return 1;
     SoundQueueAdd(CUED_JUMP_SOUND);
     g.play_wait = CUED_PLAY_WAIT;
@@ -548,28 +548,28 @@ static bool ride_at(uint8_t screen)
 static int ending_ride(Actor *a)
 {
     a->flags = 0xD0;
-    a->own.bytes[OWN_0A] = 0x40;
+    a->own.head.unread = 0x40;
     a->own_pictures = player_carpet_pictures();
     a->redraw = 0xFF;
     a->flip = 0;
     a->speed_x = 2 << 8;
-    POSE_TIMER(a) = 0;
+    a->own.player.pose_timer = 0;
     PlayerMoveStart(a, 0x00);
     g.player_move = 0;
-    POSE_FRAMES(a) = 0x57;
+    a->own.player.pose_frames = 0x57;
     return next_frame(a, P_RIDE_FLY);
 }
 
 static int ride_fly(Actor *a)
 {
     ActorMoveX(a);
-    if (--POSE_FRAMES(a))
+    if (--a->own.player.pose_frames)
         return 1;
     a->speed_x = 0x00C0;
-    a->own.bytes[OWN_49] = 1;            /* the bob going up */
+    a->own.bob.rising = 1;              /* the bob going up */
     ActorSpeedYClear(a);
     a->accel_y = 1;
-    POSE_TIMER(a) = 0;
+    a->own.player.pose_timer = 0;
     PlayerMoveChange(a, 0x00);
     return next_frame(a, P_RIDE_BOB_1);
 }
@@ -580,26 +580,20 @@ static int ride_bob_1(Actor *a)
     ActorMoveX(a);
     if (!ride_at(0x05))
         return 1;
-    POSE_TIMER(a) = 1;
+    a->own.player.pose_timer = 1;
     PlayerMoveChange(a, 0x03);
-    a->own.bytes[OWN_46] = 0xB0;        /* +$46: frames left of the third stretch (word) */
-    a->own.bytes[OWN_47] = 0x01;
+    a->own.carpet.stretch_frames = 0x01B0;  /* frames left of the third stretch */
     return next_frame(a, P_RIDE_BOB_2);
 }
 
 static int ride_bob_2(Actor *a)
 {
-    uint16_t n = (uint16_t)(a->own.bytes[OWN_46] | a->own.bytes[OWN_47] << 8);
-
-    a->own.bytes[OWN_49] = 0;
+    a->own.bob.rising = 0;
     ActorBobY(a);
     ActorMoveX(a);
-    n--;
-    a->own.bytes[OWN_46] = (uint8_t)n;
-    a->own.bytes[OWN_47] = (uint8_t)(n >> 8);
-    if (n)
+    if (--a->own.carpet.stretch_frames)
         return 1;
-    POSE_TIMER(a) = 0;
+    a->own.player.pose_timer = 0;
     PlayerMoveChange(a, 0x04);
     return next_frame(a, P_RIDE_BOB_3);
 }
@@ -610,20 +604,15 @@ static int ride_bob_3(Actor *a)
     ActorMoveX(a);
     if (!ride_at(0x0C))
         return 1;
-    POSE_TIMER(a) = 0;
+    a->own.player.pose_timer = 0;
     PlayerMoveChange(a, 0x01);
-    a->own.bytes[OWN_46] = 0x49;
-    a->own.bytes[OWN_47] = 0x01;
+    a->own.carpet.stretch_frames = 0x0149;
     return next_frame(a, P_RIDE_T1);
 }
 
 static bool tail_count_done(Actor *a)
 {
-    uint16_t n = (uint16_t)((a->own.bytes[OWN_46] | a->own.bytes[OWN_47] << 8) - 1);
-
-    a->own.bytes[OWN_46] = (uint8_t)n;
-    a->own.bytes[OWN_47] = (uint8_t)(n >> 8);
-    return n == 0;
+    return --a->own.carpet.stretch_frames == 0;
 }
 
 static uint8_t scroll_screen_x(void) { return (uint8_t)(pixels(g.layers[0].scroll_x) >> 8); }
@@ -631,7 +620,7 @@ static uint8_t scroll_screen_y(void) { return (uint8_t)(pixels(g.layers[0].scrol
 
 static int ride_t1(Actor *a)
 {
-    a->own.bytes[OWN_49] = 1;
+    a->own.bob.rising = 1;
     ActorBobY(a);
     ActorMoveX(a);
     if (!tail_count_done(a))
@@ -646,21 +635,20 @@ static int ride_t2(Actor *a)
     ActorMoveX(a);
     if (scroll_screen_x() != 0x17)
         return 1;
-    POSE_TIMER(a) = 1;
+    a->own.player.pose_timer = 1;
     PlayerMoveChange(a, 0x03);
-    a->own.bytes[OWN_46] = 0xBA;
-    a->own.bytes[OWN_47] = 0x01;
+    a->own.carpet.stretch_frames = 0x01BA;
     return next_frame(a, P_RIDE_T3);
 }
 
 static int ride_t3(Actor *a)
 {
-    a->own.bytes[OWN_49] = 0;
+    a->own.bob.rising = 0;
     ActorBobY(a);
     ActorMoveX(a);
     if (!tail_count_done(a))
         return 1;
-    POSE_TIMER(a) = 0;
+    a->own.player.pose_timer = 0;
     PlayerMoveChange(a, 0x04);
     return next_frame(a, P_RIDE_T4);
 }
@@ -684,7 +672,7 @@ static int ride_t4(Actor *a)
 
 static int ride_t5(Actor *a)
 {
-    a->own.bytes[OWN_49] = 1;
+    a->own.bob.rising = 1;
     ActorBobY(a);
     ActorAccelerateX(a);
     ActorMoveX(a);

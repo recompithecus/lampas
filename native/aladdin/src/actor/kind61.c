@@ -8,14 +8,8 @@
 #include "actor/kinds_e.h"
 #include "player/player.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t wait;               /* +$40: frames before it can bounce him again */
-    uint8_t keep_x;             /* +$41: 0 (kind $61): his x is set to its own */
-} PadOwn;
-
-static inline PadOwn *own(Actor *a) { return (PadOwn *)a->own.bytes; }
+/* its own bytes (kind_own.h's Kind61Own) */
+static inline Kind61Own *own(Actor *a) { return &a->own.k61; }
 
 #define LEVEL_TAKEN_TEST 0x0A   /* the level whose pads test that he is free and they can be hit */
 

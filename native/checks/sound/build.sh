@@ -14,7 +14,7 @@ NSHVC_ROOT=${NSHVC_ROOT:-/home/strutb/projects/strutb/nativeshvc}
 OUT=${OUT:-build/aladdin/sound-check}
 ENGINE_LIB=${ENGINE_LIB:-build/aladdin/native/headless/nshvc/libnshvc.a}
 N=native/aladdin/src
-GAME="$N/audio/driver.c $N/audio/music.c $N/audio/sound.c $N/data/data.c $N/data/sound_lists.c $N/system/state.c"
+GAME="$N/audio/driver.c $N/audio/music.c $N/audio/sound.c $N/data/data.c $N/data/sound_lists.c $N/data/sound_tables.c $N/system/state.c"
 CC="gcc -std=gnu11 -O2 -Wall -Wextra -I$N -I$NSHVC_ROOT/include"
 mkdir -p "$OUT"
 [ -n "$ALADDIN_CPU_RUN" ] || { echo "build.sh: set ALADDIN_CPU_RUN to the machine's CPU queue"; exit 2; }

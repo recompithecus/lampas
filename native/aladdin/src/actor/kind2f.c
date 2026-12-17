@@ -7,17 +7,7 @@
 #include "data/kinds_c_tables.h"
 #include "map/map.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of a pose (the low byte of the walk's word) */
-    uint8_t frames_high;        /* +$41: the walk's frames' high byte */
-    uint8_t hits;               /* +$42: counted up by its wait routine when a shot downs it */
-} Kind2FOwn;
-
-_Static_assert(sizeof(Kind2FOwn) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind2FOwn *own(Actor *a) { return (Kind2FOwn *)a->own.bytes; }
+static Kind2FOwn *own(Actor *a) { return &a->own.k2f; }
 
 enum {
     LIE = ACTOR_RESUME_OWN,     /* each frame until it can be hit */

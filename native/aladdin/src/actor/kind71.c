@@ -6,7 +6,6 @@
 #include "actor/actor_own.h"
 #include "actor/kinds_d.h"
 
-#define LEG OWN_42              /* frames left of a pace leg */
 #define PACE 0x08               /* $07 bit: it paces */
 #define RUNS 0x10               /* $07 bit: it steps back and moves right */
 
@@ -35,7 +34,7 @@ int Kind71Start(Actor *a)
             a->facing = a->flip = 1;
             a->speed_x = 0x80;
             AnimStart(a, 0);
-            a->own.bytes[LEG] = 0x90;
+            a->own.k71.leg = 0x90;
             a->resume = PACE_LEG;
             return 1;
         }
@@ -53,11 +52,11 @@ int Kind71Start(Actor *a)
         return 0x39;
     case PACE_LEG:
         ActorMoveX(a);
-        if (--a->own.bytes[LEG])
+        if (--a->own.k71.leg)
             return 1;
         a->facing ^= 0x01;
         a->flip = a->facing;
-        a->own.bytes[LEG] = 0x90;
+        a->own.k71.leg = 0x90;
         return 1;
     case RUN:
         ActorMoveX(a);

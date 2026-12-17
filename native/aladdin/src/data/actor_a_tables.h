@@ -62,7 +62,7 @@ ReachEntry reach_entry(uint8_t at);
 /* ActorHopFromTable's hops ($80:D9BF, 5 bytes an entry at byte offset `at`):
    its gravity, the vertical speed's low two bytes (the third is $FF, up)
    and the horizontal speed's two bytes */
-typedef struct HopEntry { uint8_t gravity; uint16_t up; uint16_t across; } HopEntry;
+typedef struct HopEntry { uint8_t gravity, pad; uint16_t up; uint16_t across; } HopEntry;
 HopEntry hop_entry(uint8_t at);
 
 /* ActorYByFrame's step down by the animation frame ($80:D673, a word by frame) */

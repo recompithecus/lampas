@@ -8,21 +8,8 @@
 #include "actor/kinds_e.h"
 #include "data/kinds_e_tables.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: the drop's frames left */
-    int8_t last_top;            /* +$41: its speed down's top byte last frame */
-    uint8_t trail;              /* +$42: frames to its next trailing copy */
-    uint8_t home_a[2];          /* +$43: kind $54: its y at rest; kind $55: its x (words) */
-    uint8_t home_b[2];          /* +$45: kind $55: its y at rest */
-} Kind54Own;
-
-_Static_assert(sizeof(Kind54Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static inline Kind54Own *own(Actor *a) { return (Kind54Own *)a->own.bytes; }
-static uint16_t get16(const uint8_t *w) { return (uint16_t)(w[0] | w[1] << 8); }
-static void put16(uint8_t *w, uint16_t v) { w[0] = (uint8_t)v; w[1] = (uint8_t)(v >> 8); }
+/* its own bytes: own.k54 (kind_own.h) */
+static inline Kind54Own *own(Actor *a) { return &a->own.k54; }
 
 #define DROPS 0x08              /* +$07 bit 3: it only drops (and the copies it trails have it) */
 #define LEAPING 0x04            /* +$07 bit 2: set while it leaps (for the kind $5E it spawns) */
@@ -116,13 +103,13 @@ int Kind54Start(Actor *a)
 
     switch (a->resume) {
     case ACTOR_START:
-        a->own.bytes[OWN_4F] = 0;       /* the copier test's answer on the retail board */
+        o->copier_answer = 0;            /* the copier test's answer on the retail board */
         a->anim_flags |= 0x02;
         a->flags |= 0x90;
         if (a->spawn_byte & DROPS)
             return drop(a);
         a->probes = k54_probes();
-        put16(o->home_a, pixels(a->y));
+        o->home_a = pixels(a->y);
         leaper(a);
         return leap_start(a, K54_GO);
     case ACTOR_START_SECOND:
@@ -146,9 +133,9 @@ int Kind54Start(Actor *a)
     case K54_FALL:
         ActorFall(a);
         leap_frame(a);
-        if (get16(o->home_a) >= pixels(a->y))
+        if (o->home_a >= pixels(a->y))
             return 1;
-        a->y = with_pixels(a->y, get16(o->home_a));
+        a->y = with_pixels(a->y, o->home_a);
         return land(a);
     case LANDED:
         a->anim_flags = (uint8_t)((a->anim_flags | 0x80) & ~0x08);
@@ -188,8 +175,8 @@ int Kind55Start(Actor *a)
         if (a->spawn_byte & DROPS)
             return drop(a);
         a->probes = k55_probes();
-        put16(o->home_a, pixels(a->x));
-        put16(o->home_b, pixels(a->y));
+        o->home_a = pixels(a->x);
+        o->home_b = pixels(a->y);
         leaper(a);
         if (a->spawn_byte & 0x10)
             a->facing++;
@@ -210,12 +197,12 @@ int Kind55Start(Actor *a)
     case K55_FLY:
         ActorFly(a);
         leap_frame(a);
-        if (get16(o->home_b) >= pixels(a->y))
+        if (o->home_b >= pixels(a->y))
             return 1;
         return land(a);
     case K55_AGAIN:
-        a->x = with_pixels(a->x, get16(o->home_a));
-        a->y = with_pixels(a->y, get16(o->home_b));
+        a->x = with_pixels(a->x, o->home_a);
+        a->y = with_pixels(a->y, o->home_b);
         return leap_start(a, K55_GO);
     default:
         /* DROP_GO, DROP and LANDED are kind $54's code's */

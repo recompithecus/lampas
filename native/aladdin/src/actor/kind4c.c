@@ -8,9 +8,6 @@
 #include "actor/kinds_d.h"
 #include "audio/sound.h"
 
-#define COUNT OWN_40            /* frames of its animation left */
-#define WAIT_LO OWN_41          /* its long wait's two counters */
-#define WAIT_HI OWN_42
 #define FRAMES 0x88             /* frames its animation shows */
 #define SOUND_AT 0x50           /* the count at which its sound plays */
 #define SOUND 0x4C
@@ -26,7 +23,7 @@ enum {
 /* The top of its show loop: the sound at the count, then a frame's wait. */
 static int show_top(Actor *a, uint16_t next)
 {
-    if (a->own.bytes[COUNT] == SOUND_AT)
+    if (a->own.k4c.count == SOUND_AT)
         SoundQueueAdd(SOUND);
     a->resume = next;
     return 1;
@@ -55,35 +52,35 @@ int Kind4CStart(Actor *a)
                 ActorPaletteFromRom(a, PALETTE_ROW);
         }
         if (a->spawn_byte & 0x10) {
-            a->own.bytes[WAIT_LO] = 0xA0;
-            a->own.bytes[WAIT_HI] = 0x8C;
+            a->own.k4c.wait_frames = 0xA0;
+            a->own.k4c.wait_rounds = 0x8C;
             a->resume = WAITING;
             return 1;
         }
-        a->own.bytes[COUNT] = FRAMES;
+        a->own.k4c.count = FRAMES;
         if (g.gem_sets < 5 || (uint8_t)(g.gem_sets - 5) < a->spawn_byte)
             return ActorEndPlaced(a);
         AnimStart(a, 0);
         return show_top(a, SHOW);
     case SHOW:
         AnimStep(a);
-        if (--a->own.bytes[COUNT])
+        if (--a->own.k4c.count)
             return show_top(a, SHOW);
         return ActorEndPlaced(a);
     case WAITING:
-        if (--a->own.bytes[WAIT_LO])
+        if (--a->own.k4c.wait_frames)
             return 1;
-        if (--a->own.bytes[WAIT_HI])
+        if (--a->own.k4c.wait_rounds)
             return 1;
         g.level &= 0xFF00;
         /* fall through */
     case AGAIN:
-        a->own.bytes[COUNT] = FRAMES;
+        a->own.k4c.count = FRAMES;
         AnimStart(a, 0);
         return show_top(a, SHOW_AGAIN);
     case SHOW_AGAIN:
         AnimStep(a);
-        if (--a->own.bytes[COUNT])
+        if (--a->own.k4c.count)
             return show_top(a, SHOW_AGAIN);
         a->resume = AGAIN;
         return 0x20;

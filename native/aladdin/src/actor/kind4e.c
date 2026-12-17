@@ -7,8 +7,6 @@
 #include "actor/kinds_d.h"
 #include "audio/sound.h"
 
-#define POSE OWN_41             /* the animation of the squash or spring step */
-#define STILL OWN_42            /* nonzero: Aladdin does not bounce on it (while it springs) */
 
 enum {
     REST = ACTOR_RESUME_OWN,    /* for good */
@@ -22,7 +20,7 @@ enum {
 /* The rest, for good: not still, animation 6. */
 static int rest(Actor *a)
 {
-    a->own.bytes[STILL] = 0;
+    a->own.k4e.still = 0;
     AnimStart(a, 6);
     a->resume = REST;
     return 1;
@@ -49,26 +47,26 @@ int Kind4EStart(Actor *a)
         a->resume = SQUASHED;
         return 0x10;
     case SQUASHED:
-        a->own.bytes[STILL]++;
-        a->own.bytes[POSE] = 0x05;
+        a->own.k4e.still++;
+        a->own.k4e.pose = 0x05;
         AnimStart(a, 5);
         a->resume = SQUASH_STEP;
         return 8;
     case SQUASH_STEP:
-        if ((int8_t)--a->own.bytes[POSE] >= 0) {
-            AnimStart(a, a->own.bytes[POSE]);
+        if ((int8_t)--a->own.k4e.pose >= 0) {
+            AnimStart(a, a->own.k4e.pose);
             return 8;
         }
         a->resume = SQUASH_HOLD;
         return 0x30;
     case SQUASH_HOLD:
-        a->own.bytes[POSE] = 0;
+        a->own.k4e.pose = 0;
         AnimStart(a, 0);
         a->resume = SPRING_STEP;
         return 8;
     case SPRING_STEP:
-        if (a->own.bytes[POSE] < 5) {   /* it stays 5 at the rest, as the original's */
-            AnimStart(a, ++a->own.bytes[POSE]);
+        if (a->own.k4e.pose < 5) {   /* it stays 5 at the rest, as the original's */
+            AnimStart(a, ++a->own.k4e.pose);
             return 8;
         }
         return rest(a);
@@ -86,7 +84,7 @@ int Kind4EStart(Actor *a)
  */
 int Kind4EWait(Actor *a)
 {
-    if (!a->own.bytes[STILL] && ActorBouncesPlayer(a)) {
+    if (!a->own.k4e.still && ActorBouncesPlayer(a)) {
         a->resume = BOUNCED;
         SoundQueueAdd(0x12);
     }

@@ -6,13 +6,8 @@
 #include "actor/actor_own.h"
 #include "audio/sound.h"
 
-/* the own bytes these kinds use: +$40, the frames left */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40 */
-} BriefOwn;
-
-static inline BriefOwn *brief(Actor *a) { return (BriefOwn *)a->own.bytes; }
+/* the own bytes these kinds use: +$40, the frames left (BriefOwn, kind_own.h) */
+static inline BriefOwn *brief(Actor *a) { return &a->own.brief; }
 
 enum { STEP = ACTOR_RESUME_OWN };
 

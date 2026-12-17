@@ -13,31 +13,13 @@
 #include "actor/kinds_c.h"
 #include "data/kinds_c_tables.h"
 #include "player/player.h"
+#include "video/loaded_graphics.h"
+#include "video/video.h"
 
-/* its own bytes (the platform's; the placed one keeps only partner and
-   shown) */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t partner[2];         /* +$40-$41: the pair's other record, its index in g.actors */
-    uint8_t phase;              /* +$42: 0 swinging one way, then 1 the other */
-    uint8_t past;               /* +$43: nonzero once this swing is slowing */
-    uint8_t accel[2];           /* +$44-$45: taken from or added to the speed each frame */
-    uint8_t speed[2];           /* +$46-$47: its angle's change a frame */
-    uint8_t angle[2];           /* +$48-$49: its angle; the high byte its direction */
-    uint8_t hub_y[2];           /* +$4C-$4D: the placed one's y pixels, where it swings from */
-    uint8_t ridden;             /* +$4E: nonzero while the player stands on it */
-    uint8_t shown;              /* +$4F: the placed one: the frame it shows */
-    uint8_t hub_x[2];           /* +$4A-$4B: the placed one's x pixels */
-} Kind33Own;
+static Kind33Own *own(Actor *a) { return &a->own.k33; }
 
-_Static_assert(sizeof(Kind33Own) <= OWN_BYTES, "a view fits the own bytes");
 
-static Kind33Own *own(Actor *a) { return (Kind33Own *)a->own.bytes; }
-
-static uint16_t word(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
-static void set_word(uint8_t *b, uint16_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); }
-
-static Actor *partner(Actor *a) { return &g.actors[word(own(a)->partner)]; }
+static Actor *partner(Actor *a) { return &g.actors[own(a)->partner]; }
 
 enum {
     GRAPHICS_SECOND = ACTOR_RESUME_OWN, /* the placed one: its second upload, a frame after the first */
@@ -49,26 +31,23 @@ enum {
 
 /*
  * @routine 83:BB4B Kind33GraphicsQueue
- * WHAT IT DOES: Queues one of kind $33's graphics uploads (`at` 0 or 6 in
- * its table) for the vertical blank: a VRAM queue record from where video
- * unpacked the kind's graphics to its sprite tiles.
+ * WHAT IT DOES: Writes one of kind $33's graphics uploads (`at` 0 or 6 in
+ * its table) to its sprite tiles, from the kind's unpacked
+ * graphics. (The original queued it for its NMI at the frame's end.)
  */
 static void graphics_queue(uint8_t at)
 {
-    VramQueueEntry *c;
+    uint16_t bytes = k33_upload_bytes(at);
+    const uint8_t *from = video_kind_graphics(0x33, k33_upload_from(at), bytes);
 
-    if (g.vram_queue_count >= VRAM_QUEUE_SIZE) {
+    if (!from || bytes % 32u) {
         static int told;
 
         if (!told++)
-            fprintf(stderr, "Kind33GraphicsQueue: the VRAM queue is full: not queued\n");
+            fprintf(stderr, "Kind33GraphicsQueue: %u bytes from %04X are not whole tiles of the kind's graphics; left out\n", bytes, k33_upload_from(at));
         return;
     }
-    c = &g.vram_queue[g.vram_queue_count++];
-    c->to = look_vram(g.kind_look[0x33], k33_upload_tile(at));
-    c->from = &g.unpacked[(uint16_t)(g.kind_gfx_at[0x33] + k33_upload_from(at)) % sizeof g.unpacked];
-    c->bytes = k33_upload_bytes(at);
-    c->step = 0x80;
+    video_sprite_tiles_put(g.kind_look[0x33], (int)k33_upload_tile(at), from, bytes / 32u);
 }
 
 /*
@@ -117,10 +96,10 @@ static int hub(Actor *a)
     a->spawn_byte = 3;
     p = ActorSpawn(a, a->kind);
     if (p) {
-        set_word(own(a)->partner, (uint16_t)(p - g.actors));
-        set_word(own(p)->partner, (uint16_t)(a - g.actors));
-        set_word(own(p)->hub_x, pixels(a->x));
-        set_word(own(p)->hub_y, pixels(a->y));
+        own(a)->partner = (uint16_t)(p - g.actors);
+        own(p)->partner = (uint16_t)(a - g.actors);
+        own(p)->hub_x = pixels(a->x);
+        own(p)->hub_y = pixels(a->y);
         p->look = a->look;
     }
     Kind33Look(a);
@@ -152,9 +131,9 @@ static void swing_move(Actor *a)
     uint16_t old_x = pixels(a->x), old_y = pixels(a->y);
     Actor *player = &g.actors[0];
 
-    a->x = (uint32_t)word(o->hub_x) << 8;
-    a->y = (uint32_t)word(o->hub_y) << 8;
-    a->facing = o->angle[1];
+    a->x = (uint32_t)o->hub_x << 8;
+    a->y = (uint32_t)o->hub_y << 8;
+    a->facing = (uint8_t)(o->angle >> 8);
     ActorMoveByVector(a, 0x04);
     if (!o->ridden) {
         if (PlayerLandOnActor(a, 0))
@@ -183,14 +162,14 @@ static int swing(Actor *a)
     AnimStart(a, 1);
     o->ridden = 0;
     o->shown = 0;
-    a->spawn_at = 0;
-    a->own.bytes[OWN_13] = 0;
+    a->holds = 0;                       /* +$21 and +$13: ActorHoldPlayer's */
+    a->own.hold.held_at = 0;
     a->y = with_pixels(a->y, 0x8080);
     o->phase = 0;
     o->past = 1;
-    set_word(o->accel, 0x0009);
-    set_word(o->speed, 0x020A);
-    set_word(o->angle, 0x4AFD);
+    o->accel = 0x0009;
+    o->speed = 0x020A;
+    o->angle = 0x4AFD;
     a->resume = SWING;
     return 1;
 }
@@ -206,9 +185,9 @@ static void swing_stop(Kind33Own *o)
 {
     o->phase = 0;
     o->past = 0;
-    set_word(o->speed, 0);
-    set_word(o->accel, 0x0009);
-    set_word(o->angle, 0);
+    o->speed = 0;
+    o->accel = 0x0009;
+    o->angle = 0;
 }
 
 /*
@@ -224,7 +203,7 @@ static uint8_t partner_state(Actor *a) { return partner(a)->state; }
 static int swing_frame(Actor *a)
 {
     Kind33Own *o = own(a);
-    uint16_t speed = word(o->speed), accel = word(o->accel);
+    uint16_t speed = o->speed, accel = o->accel;
     int faster;
 
     if (!partner_state(a))
@@ -232,24 +211,24 @@ static int swing_frame(Actor *a)
     swing_move(a);
     ActorHoldPlayer(a);
     if (!o->phase) {
-        set_word(o->angle, (uint16_t)(word(o->angle) + speed));
-        faster = !o->past && o->angle[1] < 0x44;
+        o->angle = (uint16_t)(o->angle + speed);
+        faster = !o->past && (uint8_t)(o->angle >> 8) < 0x44;
         if (faster) {
-            set_word(o->speed, (uint16_t)(speed + accel));
+            o->speed = (uint16_t)(speed + accel);
             return 1;
         }
     } else {
-        set_word(o->angle, (uint16_t)(word(o->angle) - speed));
-        faster = !o->past && o->angle[1] >= 0x48;
+        o->angle = (uint16_t)(o->angle - speed);
+        faster = !o->past && (uint8_t)(o->angle >> 8) >= 0x48;
         if (faster) {
-            set_word(o->speed, (uint16_t)(speed + accel + 1));
+            o->speed = (uint16_t)(speed + accel + 1);
             return 1;
         }
     }
     if (!o->past)
         o->past++;
     speed = (uint16_t)(speed - accel);
-    set_word(o->speed, speed);
+    o->speed = speed;
     if (!(speed & 0x8000))
         return 1;
     if (o->phase) {

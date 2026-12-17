@@ -1,6 +1,7 @@
 # Aladdin on nativeshvc: the sound (stage 3)
 
-The driver is the game's music code in `native/aladdin/src/audio` (`driver.c`, the original's SPC700 driver as typed C;
+The driver is the game's music code in `native/aladdin/src/audio` (`driver.c`, the original's SPC700 driver as music code
+on the songs, effects and instruments `data/sound_tables.c` decodes once;
 `music.c`, the engine's `nshvc_music.tick`; `sound.c`, the game's side; `sound.h`, what the rest of the game calls;
 `ROUTINES.md`, every routine of the record and where it went). It needs nativeshvc API 6.6 (`nshvc_voice_sample`, nativeshvc `fce4dc0`).
 
@@ -8,7 +9,7 @@ The driver is the game's music code in `native/aladdin/src/audio` (`driver.c`, t
 
 - **Per tick.** One tick every 256 DSP samples (timer 0 at $40: 64 counts of 128 SPC700 cycles, 125.16 a second);
   `nshvc_music.hz` is 32,040 and `music_tick` counts the samples, as zelda3 and Stunt Race FX do. Ticks take turns. A
-  stepping tick runs the music's 8 channels at the song's tempo (with its offset) unless paused, steps the fade, runs
+  stepping tick runs the music's 8 channels at the song's tempo unless paused, steps the fade, runs
   each effect channel at its own tempo, then keys off. An updating tick gives the echo its settings (or goes on settling
   after a delay change), writes each keyed or restored voice's envelope (or its music instrument back), then keys on.
   Commands from the game run between ticks, as the original polled its ports there.
@@ -24,18 +25,28 @@ The driver is the game's music code in `native/aladdin/src/audio` (`driver.c`, t
   asked what is right for the engine: an echo address only matters where the echo shares memory with data, which the
   engine's model does not have; the delay, its size, is the console capability, and the original's buffer,
   $E800-$FFFF, overlaps none of the sound data, which ends at $E7F9).
-- **The data.** The lists at $85:8000 through `data/` (`sound_list_blocks`, `sound_list_block`): list 0 (the driver's
+- **The data.** The lists at $85:8000, read by the converter (`tools/convert/sound_tables.c`) alone: list 0 (the driver's
   tables at $02C0-$0CDB and its echo sets at $0D10), list 1 (the 81 effect entries at $1DB0, with the music's volume
   at $1DB1), list 2 (the sample directory at $3300, 78 instruments of 6 bytes at $3438, the BRR samples at
-  $360C-$E7F9), lists 16-54 (the 39 songs, each one block at $0D20). The driver reads them as one 64 KB space in which
-  positions are the data's own (its tracks jump by position).
+  $360C-$E7F9), lists 16-54 (the 39 songs, each one block at $0D20). The converter decodes them once, when game.dat is made,
+  into typed tables (`SoundBank`, `data/sound_tables.h`; game.dat's `sound_tables` section, read by `data/sound_tables.c`, `sound_bank`): the note lengths, octaves,
+  volume and pan curves and pitches, the two echo sets, the 78 instruments and samples, the 81 effects, and each song's
+  and effect's tracks as events (`TrackEvent`: a note, or a command with its value; a jump or loop names the event it
+  goes to). A channel keeps the index of its next event. The decoder checks what the driver takes for granted (no track
+  runs outside its own song's or effect's data, every jump lands on an event, the commands' values are in range) and
+  stops the conversion with a message when one fails. Each sample's BRR is decoded there too, to 16-bit PCM by the engine's own
+  rules, when the engine plays that exactly as the BRR (the end block loops, the loop is at a block, the first and loop blocks use no
+  filter); a sample that is not so stays BRR.
 - **Commands.** Below $F0 a sound (effect entry n, taken off the 81 until below; entries 0 and 25 are empty, and no
   entry is a song); $F0 stop all, $F1 stop effects, $F2 stop music, $F3 pause, $F4 go on, $F5/$F6 fade out/in (the
   next queued byte the speed's high byte), $F7 stereo, $F8 mono, $F9 an upload (everything stops), $FA an upload and
-  the song, $FB the loaded song from its start, $FC/$FD tempo offset and detune (port 1, which the game leaves 0).
+  the song, $FB the loaded song from its start, $FC/$FD tempo offset and detune (port 1, which the game leaves 0; not
+  kept natively: always 0).
   The game sends $F0-$F8 through its queue (SoundQueueF0/F1/F2, F5WithA (the story card), F6 and F6With1 (the fades),
   the options' stereo/mono, pause $F3/$F4), effects by SoundQueueAdd (literal values and values from data tables), songs
-  by SongPlay (22 files), $F9/$FA only inside uploads, never $FB-$FF. The driver never runs command 0 (a 0 on the port
+  by SongPlay (22 files), $F9/$FA only inside uploads, never $FB-$FF. Natively the game's queue in `g` holds requests (a
+  command and a fade's speed), one reaches the driver each update (`driver_request`, a MUSIC_REQUEST message), as the
+  original's port took one; a song is `driver_song` (MUSIC_SONG), and a set's load two $F9 requests. The driver never runs command 0 (a 0 on the port
   is no command), so effect entry 0 cannot sound.
 
 ## Music preference and short cues
@@ -47,10 +58,10 @@ and the effect's first note. Muting changes neither the song clock nor the drive
 gate nor the preference is in the slot. Restoring a slot reapplies the current preference. The engine's echo is
 shared: muting stops new music input to it, not the decay already in its buffer or an effect's echo.
 
-The two number spaces overlap. `SongPlay(n)` loads a song list, then `$FB` starts its tracks on channels 0–7
-(`audio/sound.c`, `driver.c:song_start`). `SoundQueueAdd(n)` below `$F0` selects an effect-bank entry instead.
-`driver.c:sound_start` *can* start a bank song for priority zero, but none of this cartridge's populated entries
-has that priority. The short songs need no special-case effect filter:
+The two number spaces overlap. `SongPlay(n)` sends the song's index in the bank; `driver.c:driver_song` stops
+everything and `song_start` starts its tracks on channels 0–7 (`audio/sound.c`). `SoundQueueAdd(n)` below `$F0`
+selects an effect-bank entry instead (`driver.c:sound_start`), which never starts a song. The short songs need no
+special-case effect filter:
 
 | Cue (hex IDs) | Path from `native/aladdin/src` | Off |
 |---|---|---|

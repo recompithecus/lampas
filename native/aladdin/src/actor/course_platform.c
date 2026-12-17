@@ -23,19 +23,7 @@
 #include "map/map.h"
 #include "system/runahead.h"
 
-/* its own bytes */
-#define JUMPED OWN_16           /* counted up when it was moved along the course this frame */
-#define SOUND OWN_17            /* the dip's sound */
-#define DIP_PHASE OWN_13        /* what its dip is doing: an entry of the dip's phases */
-#define RIDER_X OWN_35          /* the player's x pixels as the rider check found them (word) */
-#define DIRECTION OWN_40        /* the direction it moves along the course: 0 or 1 */
-#define DIRECTION_FLIP OWN_42   /* nonzero: its wait routine flips DIRECTION */
-#define MOVED_X OWN_45          /* x pixels moved in the frame (word) */
-#define MOVED_Y OWN_47          /* y pixels moved in the frame (word) */
-#define RIDDEN OWN_49           /* nonzero: the player stands on it this frame */
-/* how far it has sunk under the player: 24 bits, +$4A-$4C (own.bytes keeps
-   +$4A-$4B after +$4F, so not in a row: see dip()) */
-#define BASE_Y OWN_4D           /* its y without the dip: 24 bits (+$4D-$4F) */
+/* its own bytes are own.course (kind_own.h's CourseOwn) */
 
 #define COURSE_STEPS_APART 38   /* steps from one waypoint to the next */
 #define COURSE_START_X 0x002A
@@ -79,46 +67,45 @@ static const Waypoint *waypoint(int n)
     return n >= 0 && n < COURSE_WAYPOINTS ? &course[n] : &none;
 }
 
-static uint16_t own16(const Actor *a, unsigned at) { return (uint16_t)(a->own.bytes[at] | a->own.bytes[at + 1] << 8); }
+static CourseOwn *own(Actor *a) { return &a->own.course; }
 
-static void own16_set(Actor *a, unsigned at, uint16_t v)
-{
-    a->own.bytes[at] = (uint8_t)v;
-    a->own.bytes[at + 1] = (uint8_t)(v >> 8);
-}
-
-static uint32_t own24(const Actor *a, unsigned at)
-{
-    return (uint32_t)a->own.bytes[at] | (uint32_t)a->own.bytes[at + 1] << 8 | (uint32_t)a->own.bytes[at + 2] << 16;
-}
-
+/* how far it has sunk under the player: 24 bits, the original's +$4A-$4C
+   (own keeps +$4C before +$4D-$4F and +$4A-$4B last, so not in a row) */
 static uint32_t dip(const Actor *a)
 {
-    return (uint32_t)a->own.bytes[OWN_4A] | (uint32_t)a->own.bytes[OWN_4B] << 8 | (uint32_t)a->own.bytes[OWN_4C] << 16;
+    return (uint32_t)a->own.course.dip_low | (uint32_t)a->own.course.dip_high << 16;
 }
 
 static void dip_set(Actor *a, uint32_t v)
 {
-    a->own.bytes[OWN_4A] = (uint8_t)v;
-    a->own.bytes[OWN_4B] = (uint8_t)(v >> 8);
-    a->own.bytes[OWN_4C] = (uint8_t)(v >> 16);
+    own(a)->dip_low = (uint16_t)v;
+    own(a)->dip_high = (uint8_t)(v >> 16);
 }
 
-static void own24_set(Actor *a, unsigned at, uint32_t v)
+/* its y without the dip: 24 bits, +$4D-$4F */
+static uint32_t base_y(const Actor *a)
 {
-    a->own.bytes[at] = (uint8_t)v;
-    a->own.bytes[at + 1] = (uint8_t)(v >> 8);
-    a->own.bytes[at + 2] = (uint8_t)(v >> 16);
+    const uint8_t *b = a->own.course.base_y;
+
+    return (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16;
+}
+
+static void base_y_set(Actor *a, uint32_t v)
+{
+    uint8_t *b = own(a)->base_y;
+
+    b[0] = (uint8_t)v;
+    b[1] = (uint8_t)(v >> 8);
+    b[2] = (uint8_t)(v >> 16);
 }
 
 /* the original's fields of the platforms in fields of the record named
-   otherwise: its speed along the course (+$20, its pull), the last direction
-   (+$1C, its acceleration across), where it was at the frame's start (+$19
-   and +$1D, its speeds) */
-static uint8_t *course_speed(Actor *a) { return &a->accel_y; }
-static uint8_t *last_direction(Actor *a) { return &a->accel_x; }
-static uint16_t last_x(const Actor *a) { return (uint16_t)a->speed_x; }
-static uint16_t last_y(const Actor *a) { return (uint16_t)a->speed_y; }
+   otherwise, which state.h names for them: its speed along the course
+   (course_speed, +$20, its pull), the last direction (last_direction, +$1C,
+   its acceleration across), where it was at the frame's start (start_x and
+   start_y, +$19 and +$1D, its speeds; their pixels' word) */
+static uint16_t last_x(const Actor *a) { return (uint16_t)a->start_x; }
+static uint16_t last_y(const Actor *a) { return (uint16_t)a->start_y; }
 
 /*
  * @routine 83:CAC7 PlatformDipClear
@@ -136,8 +123,8 @@ static void dip_clear(Actor *a)
  */
 static void dip_start(Actor *a, uint8_t sound)
 {
-    a->own.bytes[SOUND] = sound;
-    a->own.bytes[DIP_PHASE] = DIP_LAND;
+    own(a)->dip_sound = sound;
+    own(a)->dip_phase = DIP_LAND;
     dip_clear(a);
 }
 
@@ -167,44 +154,44 @@ static uint16_t dip_pixels(const Actor *a) { return (uint16_t)(dip(a) >> 8); }
  */
 static void dip_update(Actor *a)
 {
-    switch (a->own.bytes[DIP_PHASE]) {
+    switch (own(a)->dip_phase) {
     case DIP_LAND: {
-        Actor *puff = ActorSpawnFacing(a, 0x4B, 0, a->own.bytes[DIRECTION]);
+        Actor *puff = ActorSpawnFacing(a, 0x4B, 0, own(a)->direction);
 
         if (puff) {
             puff->next = a;
             if (ACTOR_ON_SCREEN(a))
-                SoundQueueAdd(a->own.bytes[SOUND]);
+                SoundQueueAdd(own(a)->dip_sound);
         }
-        a->own.bytes[DIP_PHASE]++;
+        own(a)->dip_phase++;
         break;
     }
     case DIP_SINK:
     case DIP_SINK_AGAIN:
         dip_step(a, 0);
         if (dip_pixels(a) >= 0x000B)
-            a->own.bytes[DIP_PHASE]++;
+            own(a)->dip_phase++;
         break;
     case DIP_RISE:
         dip_step(a, 1);
         if (dip_pixels(a) < 0x0003)
-            a->own.bytes[DIP_PHASE]++;
+            own(a)->dip_phase++;
         break;
     case DIP_WAIT_OFF:
-        if (!a->own.bytes[RIDDEN])
-            a->own.bytes[DIP_PHASE]++;
+        if (!own(a)->ridden)
+            own(a)->dip_phase++;
         break;
     case DIP_RISE_END:
         dip_step(a, 1);
-        if (a->own.bytes[OWN_4C] & 0x80) {
+        if (own(a)->dip_high & 0x80) {
             dip_clear(a);
-            a->own.bytes[DIP_PHASE] = DIP_IDLE;
+            own(a)->dip_phase = DIP_IDLE;
         }
         break;
     default:
         break;
     }
-    a->y = wrap24(own24(a, BASE_Y) + dip(a));
+    a->y = wrap24(base_y(a) + dip(a));
 }
 
 /*
@@ -236,10 +223,10 @@ static void course_step(Actor *a)
 {
     DirectionStep step;
 
-    a->y = own24(a, BASE_Y);
+    a->y = base_y(a);
     k47_course_step(a->facing, step.x, step.y);
-    ActorMoveScaled(a, &step, *course_speed(a));
-    own24_set(a, BASE_Y, a->y);
+    ActorMoveScaled(a, &step, a->course_speed);
+    base_y_set(a, a->y);
 }
 
 /*
@@ -251,7 +238,7 @@ static void course_step(Actor *a)
  */
 static bool course_slower(Actor *a)
 {
-    uint8_t *speed = course_speed(a);
+    uint8_t *speed = &a->course_speed;
 
     *speed = (uint8_t)(*speed - 1) < 0x20 ? 0x20 : (uint8_t)(*speed - 1);
     course_step(a);
@@ -260,7 +247,7 @@ static bool course_slower(Actor *a)
 
 static bool course_faster(Actor *a)
 {
-    uint8_t *speed = course_speed(a);
+    uint8_t *speed = &a->course_speed;
 
     *speed = (uint8_t)(*speed + 1) >= 0x80 ? 0x80 : (uint8_t)(*speed + 1);
     course_step(a);
@@ -281,7 +268,7 @@ static void course_record(Actor *a)
         course[course_end].x = a->x;
         course[course_end].y = a->y;
         course[course_end].direction = a->facing;
-        course[course_end].speed = *course_speed(a);
+        course[course_end].speed = a->course_speed;
     }
     course_end++;
 }
@@ -310,8 +297,8 @@ static void spawn_on_course(Actor *maker, unsigned *at)
    measure later how far it moved. */
 static void position_keep(Actor *a)
 {
-    a->speed_x = pixels(a->x);
-    a->speed_y = pixels(a->y);
+    a->start_x = pixels(a->x);
+    a->start_y = pixels(a->y);
 }
 
 /*
@@ -323,15 +310,15 @@ static void position_keep(Actor *a)
 static int on_course_start(Actor *a)
 {
     a->spawn_at = 0;
-    a->own.bytes[DIRECTION] = 0;
-    a->own.bytes[DIRECTION_FLIP] = 0;
-    a->own.bytes[RIDDEN] = 0;
+    own(a)->direction = 0;
+    own(a)->flip = 0;
+    own(a)->ridden = 0;
     dip_clear(a);
-    *last_direction(a) = 0xFF;
+    a->last_direction = 0xFF;
     a->anim_flags = 0x02;
     a->flags = 0x90;
-    *course_speed(a) = 0x20;
-    own24_set(a, BASE_Y, a->y);
+    a->course_speed = 0x20;
+    base_y_set(a, a->y);
     a->facing = 0;
     a->resume = SLOW;
     return 1;
@@ -380,10 +367,10 @@ int PlatformCourseStart(Actor *a)
 
         if (a->spawn_byte)
             return on_course_start(a);
-        *course_speed(a) = 0x20;
+        a->course_speed = 0x20;
         a->x = with_pixels(a->x, COURSE_START_X);
         a->y = with_pixels(a->y, COURSE_START_Y);
-        own24_set(a, BASE_Y, with_pixels(a->y, COURSE_START_Y));
+        base_y_set(a, with_pixels(a->y, COURSE_START_Y));
         course_end = 0;
         course_steps = 1;
         work_out_course(a);
@@ -415,7 +402,7 @@ int PlatformCourseStart(Actor *a)
         position_keep(a);
         if (!course_slower(a))
             return 1;
-        a->own.bytes[DIRECTION_FLIP]++;
+        own(a)->flip++;
         a->facing = 1;
         a->resume = TURN;
         return 1;
@@ -423,7 +410,7 @@ int PlatformCourseStart(Actor *a)
         position_keep(a);
         if (course_faster(a))
             return 1;
-        a->own.bytes[DIRECTION_FLIP]++;
+        own(a)->flip++;
         dip_start(a, 0x1E);
         a->facing = 0;
         a->resume = SLOW;
@@ -465,17 +452,17 @@ static void course_follow(Actor *a)
 
         a->x = w->x;
         a->y = w->y;
-        own24_set(a, BASE_Y, w->y);
-        *course_speed(a) = w->speed;
-        a->own.bytes[DIRECTION] = w->direction;
+        base_y_set(a, w->y);
+        a->course_speed = w->speed;
+        own(a)->direction = w->direction;
         a->facing = w->direction;
         a->resume = (w->direction & 1) ? TURN : SLOW;       /* the table at $80:D312: SlowStretch, TurnStretch */
     }
-    *last_direction(a) = 0xFF;
-    a->own.bytes[DIRECTION_FLIP] = 0;
-    a->own.bytes[DIP_PHASE] = DIP_IDLE;
+    a->last_direction = 0xFF;
+    own(a)->flip = 0;
+    own(a)->dip_phase = DIP_IDLE;
     dip_clear(a);
-    a->own.bytes[JUMPED]++;
+    own(a)->jumped++;
 }
 
 /*
@@ -502,21 +489,21 @@ static bool carries(Actor *a, Actor *p)
         return false;
     s0 = (uint16_t)(last_x(a) - box.x_off);
     s2 = s8 = (uint16_t)((uint16_t)(px - s0) >> 1);
-    if (!a->own.bytes[DIRECTION] && !a->own.bytes[OWN_41])
+    if (!own(a)->direction && !own(a)->direction_high)
         s2 = 0x10;
     s10 = (uint16_t)(last_y(a) - 0x10);
     s4 = (uint16_t)(s10 + s2);
     top = (uint16_t)(py2 + box.top_off - s4);
     if ((uint16_t)(py2 + box.top_off) < s4 || top >= 0x10)
         return false;
-    if (own16(a, DIRECTION_FLIP)) {
-        if ((own16(a, DIRECTION) ^ 1) == 0)
+    if ((own(a)->flip | own(a)->flip_high << 8)) {
+        if (((own(a)->direction | own(a)->direction_high << 8) ^ 1) == 0)
             s8 = 0x10;
         s4 = (uint16_t)(s10 + s8);
     }
-    p->y = with_pixels(p->y, (uint16_t)(s4 - box.top_off + own16(a, MOVED_Y)));
+    p->y = with_pixels(p->y, (uint16_t)(s4 - box.top_off + own(a)->moved_y));
     if (!g.kind66_touched)
-        p->x = with_pixels(p->x, (uint16_t)(pixels(p->x) + own16(a, MOVED_X)));
+        p->x = with_pixels(p->x, (uint16_t)(pixels(p->x) + own(a)->moved_x));
     return true;
 }
 
@@ -531,18 +518,18 @@ static void rider_check(Actor *a)
     Actor *p = &g.actors[0];
     uint16_t kept;
 
-    a->own.bytes[RIDDEN] = 0;
+    own(a)->ridden = 0;
     if (!actor_in_play(a) || g.player_no_actor_landing || (g.player_in_air && ((p->speed_y >> 16) & 0x80)))
         return;
     kept = pixels(p->x);
-    own16_set(a, RIDER_X, kept);
+    own(a)->rider_x = kept;
     if (!carries(a, p))
         return;
     g.player_on_actor++;
-    a->own.bytes[RIDDEN]++;
+    own(a)->ridden++;
     if (PlayerOnFirmGroundProbe8() || PlayerOnFirmGroundProbe4() || PlayerOnFirmGround())
-        p->x = with_pixels(p->x, own16(a, RIDER_X));
-    if (!a->own.bytes[DIP_PHASE])
+        p->x = with_pixels(p->x, own(a)->rider_x);
+    if (!own(a)->dip_phase)
         dip_start(a, 0x1F);
 }
 
@@ -550,25 +537,25 @@ static void rider_check(Actor *a)
  * @routine 83:CAD1 PlatformWait
  * WHAT IT DOES: The course platform's wait routine, each frame: its dip,
  * how far it moved (PlatformMoveMeasure), its rider, a direction flip when
- * its DIRECTION_FLIP is set, the course followed, and its animation by
+ * its flip is set, the course followed, and its animation by
  * direction; its animation steps. (83:CB8F LoneReturnCB8F is a lone RTS no
  * code names.)
  */
 int PlatformWait(Actor *a)
 {
-    a->own.bytes[JUMPED] = 0;
+    own(a)->jumped = 0;
     dip_update(a);
-    own16_set(a, MOVED_X, (uint16_t)(pixels(a->x) - last_x(a)));
-    own16_set(a, MOVED_Y, (uint16_t)(pixels(a->y) - last_y(a)));
+    own(a)->moved_x = (uint16_t)(pixels(a->x) - last_x(a));
+    own(a)->moved_y = (uint16_t)(pixels(a->y) - last_y(a));
     rider_check(a);
-    if (a->own.bytes[DIRECTION_FLIP]) {
-        a->own.bytes[DIRECTION_FLIP] = 0;
-        a->own.bytes[DIRECTION] ^= 0x01;
+    if (own(a)->flip) {
+        own(a)->flip = 0;
+        own(a)->direction ^= 0x01;
     }
     course_follow(a);
-    if (a->own.bytes[DIRECTION] != *last_direction(a)) {
-        *last_direction(a) = a->own.bytes[DIRECTION];
-        AnimStart(a, a->own.bytes[DIRECTION]);
+    if (own(a)->direction != a->last_direction) {
+        a->last_direction = own(a)->direction;
+        AnimStart(a, own(a)->direction);
     }
     AnimStep(a);
     return ACTOR_GOES_ON;

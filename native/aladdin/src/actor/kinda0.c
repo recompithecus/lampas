@@ -5,11 +5,9 @@
  */
 #include "actor/actor_own.h"
 #include "actor/kinds_d.h"
+#include "system/system.h"
 
-#define ON OWN_40               /* the fall: nonzero while Aladdin stands on it */
-#define FRAMES OWN_41           /* the shake's frames left */
 #define SOLID_BOX 0x30          /* ActorSolidForPlayer's box */
-#define DOWN_HELD 0x0400        /* his pad's Down: he cannot hang */
 
 enum {
     WAIT_STAND = ACTOR_RESUME_OWN,  /* each frame: is he on it or hanging from it? */
@@ -24,7 +22,7 @@ static bool stood_or_held(Actor *a)
 {
     if (ActorSolidForPlayer(a, SOLID_BOX) == ACTOR_SOLID_ON_TOP)
         return true;
-    if (!(g.pad1_held & DOWN_HELD)) {
+    if (!(g.pad1_held & PAD_DOWN)) {
         return ActorHoldPlayer(a);
     }
     return false;
@@ -45,18 +43,18 @@ int KindA0Start(Actor *a)
         a->anim_flags |= 0x02;
         a->flags |= 0x90;
         AnimStart(a, 0);
-        a->own.bytes[OWN_13] = 0x07;
+        a->own.hold.held_at = 0x07;
         a->resume = WAIT_STAND;
         return 1;
     case WAIT_STAND:
         if (!stood_or_held(a))
             return 1;
-        a->own.bytes[FRAMES] = 0x20;
+        a->own.ka0.frames = 0x20;
         a->resume = SHAKE;
         return 1;
     case SHAKE:
         (void)stood_or_held(a);
-        if (--a->own.bytes[FRAMES])
+        if (--a->own.ka0.frames)
             return 1;
         AnimStart(a, 1);
         ActorSpeedYSetGravity(a, 0x0A, 0x00);
@@ -65,15 +63,15 @@ int KindA0Start(Actor *a)
     case FALL: {
         uint16_t kept = 0;
 
-        a->own.bytes[ON] = 0;
+        a->own.ka0.on = 0;
         if (ActorSolidForPlayer(a, SOLID_BOX) == ACTOR_SOLID_ON_TOP) {
-            a->own.bytes[ON]++;
+            a->own.ka0.on++;
             kept = pixels(a->y);
         }
         ActorFall(a);
-        if (a->own.bytes[ON])
+        if (a->own.ka0.on)
             g.actors[0].y = with_pixels(g.actors[0].y, (uint16_t)(pixels(g.actors[0].y) + pixels(a->y) - kept));
-        if (!(g.pad1_held & DOWN_HELD))
+        if (!(g.pad1_held & PAD_DOWN))
             ActorHoldPlayer(a);
         return 1;
     }

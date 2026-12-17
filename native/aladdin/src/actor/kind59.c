@@ -17,20 +17,8 @@
 #define K59_COUNT_SOUND 0x0C
 #define K59_TALLY 0x06          /* the +$07 it keeps once it goes on */
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t shown;              /* +$40: the gems' or apples' count shown ($FF: none yet) */
-    uint8_t row_shown;          /* +$41: a row lamp's pose shown */
-    uint8_t unused42;
-    uint8_t row;                /* +$43: a row lamp: its number from 1 */
-    uint8_t row_at;             /* +$44: a row lamp: 4 times its number less 1, into the lamps' places */
-    uint8_t lives_shown;        /* +$45: the lives shown ($FF: none yet) */
-} Kind59Own;
-
-_Static_assert(sizeof(Kind59Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind59Own *own(Actor *a) { return (Kind59Own *)a->own.bytes; }
+/* its own bytes: own.k59 (kind_own.h) */
+static Kind59Own *own(Actor *a) { return &a->own.k59; }
 
 enum {
     POSE = ACTOR_RESUME_OWN,    /* for good */

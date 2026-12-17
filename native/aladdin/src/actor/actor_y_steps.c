@@ -13,7 +13,7 @@
  */
 void ActorYByFrame47(Actor *a)
 {
-    if (a->frame != a->own.bytes[OWN_47])
+    if (a->frame != a->own.frame_kept.frame47)
         a->y = with_pixels(a->y, (uint16_t)(pixels(a->y) + frame_y_step(a->frame)));
-    a->own.bytes[OWN_47] = a->frame;
+    a->own.frame_kept.frame47 = a->frame;
 }

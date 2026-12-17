@@ -15,18 +15,8 @@
 #define K41_REACH_SPAWN 0x2E    /* the reach maker's spawn point */
 #define K41_BOX 5               /* PlayerInReach's entry for the reach maker */
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t unused40;
-    uint8_t pause;              /* +$41: the maker: frames between its walkers */
-    uint8_t active;             /* +$42: nonzero: the walker (Kind41Wait: it turns shots back, Aladdin can stand on it) */
-    uint8_t frames;             /* +$43: Kind41Wait: frames before he can stand on it again */
-} Kind41Own;
-
-_Static_assert(sizeof(Kind41Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind41Own *own(Actor *a) { return (Kind41Own *)a->own.bytes; }
+/* its own bytes (own.k41; its rise and spawns are own.point's) */
+static Kind41Own *own(Actor *a) { return &a->own.k41; }
 
 static int returned(int r) { return r == ACTOR_RETURNS || r == ACTOR_RETURNS_C; }
 
@@ -131,10 +121,8 @@ static int timed_spawn(Actor *a)
     if (at < ACTOR_POOL_SIZE) {
         Actor *child = g.free_pool[at];
 
-        child->own.bytes[OWN_48] = (uint8_t)pixels(a->x);
-        child->own.bytes[OWN_49] = (uint8_t)(pixels(a->x) >> 8);
-        child->own.bytes[OWN_4A] = (uint8_t)pixels(a->y);
-        child->own.bytes[OWN_4B] = (uint8_t)(pixels(a->y) >> 8);
+        child->own.k41.x_limit = pixels(a->x);
+        child->own.k41.y_limit = pixels(a->y);
     }
     a->resume = PAUSED;
     return pause_frames(a);
@@ -175,7 +163,7 @@ static int start(Actor *a)
     o->pause = k41_pause((uint8_t)((byte07 >> 1) & 0x03));
     a->spawn_byte = (uint8_t)(byte07 & 0x19);
     a->anim_flags &= (uint8_t)~0x08;
-    a->own.bytes[OWN_4D] = a->kind;
+    a->own.point.spawn_kind = a->kind;
     if (!(byte07 & 0x18)) {
         a->spawn_at = K41_REACH_SPAWN;
         a->resume = REACH;

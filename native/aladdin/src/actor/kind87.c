@@ -14,14 +14,8 @@
 #include "map/map.h"
 #include "player/player.h"
 
-/* its own bytes */
-#define STEP OWN_40             /* the shake's steps left */
-#define FRAMES OWN_41           /* frames left of a hold, a blink or a rise; children left to make */
-#define DONE OWN_42             /* nonzero: no catch (its wait sets it when it stops a shot) */
-#define CAUGHT OWN_43           /* counted up as it catches him */
-#define CHILD OWN_44            /* a child's: nonzero once it rises (then its wait hurts on touch) */
-#define HELD OWN_45             /* nonzero while it holds him */
-#define KIND2D_STOPPED OWN_4F   /* kind $2D's: nonzero once an actor has stopped it */
+/* its own bytes (kind_own.h's Kind87Own) */
+static Kind87Own *own(Actor *a) { return &a->own.k87; }
 
 enum {
     WATCH = ACTOR_RESUME_OWN,   /* the catcher: each frame, for him in its zone */
@@ -62,13 +56,13 @@ static void hold_at_it(const Actor *a)
    him (and the catch was made), his x with it; COP 2. */
 static int shake_step(Actor *a)
 {
-    uint16_t x = (uint16_t)(pixels(a->x) + k87_shake_x(a->own.bytes[STEP]));
+    uint16_t x = (uint16_t)(pixels(a->x) + k87_shake_x(own(a)->step));
 
     a->x = with_pixels(a->x, x);
-    if (!a->own.bytes[DONE]) {
+    if (!own(a)->done) {
         if (!(uint8_t)g.player_no_actor_landing)
-            a->own.bytes[HELD] = 0;
-        else if (a->own.bytes[HELD])
+            own(a)->held = 0;
+        else if (own(a)->held)
             g.actors[0].x = with_pixels(g.actors[0].x, x);
     }
     a->resume = SHAKE;
@@ -78,7 +72,7 @@ static int shake_step(Actor *a)
 /* The shake of 8 steps. */
 static int shake(Actor *a)
 {
-    a->own.bytes[STEP] = 0x08;
+    own(a)->step = 0x08;
     return shake_step(a);
 }
 
@@ -86,7 +80,7 @@ static int shake(Actor *a)
 static int hold(Actor *a)
 {
     if (!(uint8_t)g.player_no_actor_landing)
-        a->own.bytes[HELD] = 0;
+        own(a)->held = 0;
     a->resume = HOLD;
     return 1;
 }
@@ -100,7 +94,7 @@ static int hold(Actor *a)
  * its table, lets him go (PlayerFall if it still held him), drops to the
  * ground (gravity $38) with sound $3D, makes five children of its kind
  * (ActorSpawnSameLook, $07 1-5, spawn points $74 on by 2, counted), blinks
- * 11 frames and ends. With DONE set it skips the catch. $07 nonzero, a
+ * 11 frames and ends. With +$42 (done) set it skips the catch. $07 nonzero, a
  * child (its probe list its own): it drops to the ground, waits by its
  * $07, rises 12 frames (2 pixels a frame) and ends.
  */
@@ -110,12 +104,12 @@ int Kind87Start(Actor *a)
     case ACTOR_START:
         a->anim_flags |= 0x02;
         a->flags |= 0x90;
-        a->own.bytes[CAUGHT] = 0;
-        a->own.bytes[HELD] = 0;
+        own(a)->caught = 0;
+        own(a)->held = 0;
         if (a->spawn_byte) {
             uint8_t turn;
 
-            a->own.bytes[CHILD] = 0;
+            own(a)->risen = 0;
             a->probes = k87_child_probes();
             while (!ActorOutOfGround(a))
                 a->y = with_pixels(a->y, (uint16_t)(pixels(a->y) + 8));
@@ -125,7 +119,7 @@ int Kind87Start(Actor *a)
             if (turn)
                 return turn;
         } else {
-            a->own.bytes[DONE] = 0;
+            own(a)->done = 0;
             a->probes = k87_probes();
             AnimStart(a, 3);
             a->resume = WATCH;
@@ -133,43 +127,43 @@ int Kind87Start(Actor *a)
         }
         /* fall through - a child with no turn to wait */
     case CHILD_TURN:
-        a->own.bytes[CHILD]++;
+        own(a)->risen++;
         AnimStart(a, 2);
         a->resume = CHILD_RISE_START;
         return 0x18;
     case CHILD_RISE_START:
         a->speed_y = 0x200;
-        a->own.bytes[FRAMES] = 0x0C;
+        own(a)->frames = 0x0C;
         a->resume = CHILD_RISE;
         return 1;
     case CHILD_RISE:
         ActorStepYBack(a);
-        return --a->own.bytes[FRAMES] ? 1 : ActorEndPlaced(a);
+        return --own(a)->frames ? 1 : ActorEndPlaced(a);
 
     case WATCH:
-        if (a->own.bytes[DONE])
+        if (own(a)->done)
             return shake(a);
         if ((g.player_no_landing & 0x80) || g.player_hurt_count || !ActorZoneHasTestPoint(a, 0x7C))
             return 1;
-        a->own.bytes[CAUGHT]++;
+        own(a)->caught++;
         a->facing = g.actors[0].flip ? 0 : 1;
         g.actors[0].resume = PLAYER_AT_HELD;
-        a->own.bytes[HELD]++;
+        own(a)->held++;
         hold_at_it(a);
         a->resume = PUT_HIM;
         return 1;
     case PUT_HIM:
         player_to_it(a);
-        a->own.bytes[FRAMES] = 0x30;
+        own(a)->frames = 0x30;
         return hold(a);
     case HOLD:
-        if (--a->own.bytes[FRAMES])
+        if (--own(a)->frames)
             return hold(a);
         return shake(a);
     case SHAKE:
-        if (--a->own.bytes[STEP])
+        if (--own(a)->step)
             return shake_step(a);
-        if ((uint8_t)g.player_no_actor_landing && a->own.bytes[HELD])
+        if ((uint8_t)g.player_no_actor_landing && own(a)->held)
             g.actors[0].resume = PLAYER_AT_FALL;
         a->flip = a->facing;
         AnimStart(a, 1);
@@ -192,14 +186,14 @@ int Kind87Start(Actor *a)
                 g.kind_count[a->kind]++;
         }
         a->flags &= 0x7F;
-        a->own.bytes[FRAMES] = 0x0B;
+        own(a)->frames = 0x0B;
         a->frame_time = 0x0B;
         a->resume = BLINK;
         return 1;
     }
     case BLINK:
         a->anim_flags ^= 0x08;
-        return --a->own.bytes[FRAMES] ? 1 : ActorEndPlaced(a);
+        return --own(a)->frames ? 1 : ActorEndPlaced(a);
     default:
         return 1;
     }
@@ -224,7 +218,7 @@ static void stops_touching_kind2d(const Actor *a)
         HitBox box;
         uint16_t half;
 
-        if (!t->state || t->kind != 0x2D || t->own.bytes[KIND2D_STOPPED])
+        if (!t->state || t->kind != 0x2D || t->own.k2d.copy)
             continue;
         box = hit_box(t->kind);
         half = (uint16_t)(box.half_w + 4);
@@ -233,7 +227,7 @@ static void stops_touching_kind2d(const Actor *a)
         half = (uint16_t)(box.half_h + 4);
         if ((uint16_t)(pixels(t->y) + half - pixels(a->y)) >= (uint16_t)(half << 1))
             continue;
-        t->own.bytes[KIND2D_STOPPED] = 1;
+        t->own.k2d.copy = 1;
         t->flags &= 0x7F;
         t->anim_flags |= 0x80;
         t->state = 0x8C;
@@ -250,7 +244,7 @@ int Kind87Second(Actor *a)
 /*
  * @routine 83:9310 ActorKind87Wait
  * WHAT IT DOES: Kind $87's wait routine, through 83:F991 KindWaitF991:
- * animates; the catcher (+$07 0), until it has caught him, sets DONE when
+ * animates; the catcher (+$07 0), until it has caught him, sets +$42 (done) when
  * it stops a shot (ActorStopsShot); a child, once it rises, hurts Aladdin
  * on touch and stops the kind $2D actors that touch it; freed once out of
  * range.
@@ -259,9 +253,9 @@ int ActorKind87Wait(Actor *a)
 {
     AnimStep(a);
     if (!a->spawn_byte) {
-        if (!a->own.bytes[CAUGHT] && ActorStopsShot(a))
-            a->own.bytes[DONE] = 1;
-    } else if (a->own.bytes[CHILD]) {
+        if (!own(a)->caught && ActorStopsShot(a))
+            own(a)->done = 1;
+    } else if (own(a)->risen) {
         (void)ActorHurtsPlayerOnTouch(a);
         stops_touching_kind2d(a);
     }

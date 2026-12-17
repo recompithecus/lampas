@@ -6,15 +6,7 @@
 
 #include "actor/actor_own.h"
 
-/* its own bytes */
-typedef struct {
-    uint8_t before[OWN_4C];
-    uint8_t carry_box;          /* +$4C: the box ActorTestCarries tests the player with */
-} K49Own;
-
-_Static_assert(sizeof(K49Own) <= sizeof(((Actor *)0)->own.bytes), "a view fits the own bytes");
-
-static inline K49Own *k49(Actor *a) { return (K49Own *)a->own.bytes; }
+/* its own byte: the box ActorTestCarries tests the player with (own.carry.box) */
 
 enum { CARRY = ACTOR_RESUME_OWN };
 
@@ -57,7 +49,7 @@ int Kind49Wait(Actor *a)
             fprintf(stderr, "Kind49Wait: +$07 %u (past its three parts) not converted\n", a->spawn_byte);
         return ACTOR_GOES_ON;
     }
-    k49(a)->carry_box = box[a->spawn_byte];
+    a->own.carry.box = box[a->spawn_byte];
     ActorTestCarries(a, 0);
     return ActorFreeOutOfRange(a, 0x18) ? ACTOR_ENDED : ACTOR_GOES_ON;
 }

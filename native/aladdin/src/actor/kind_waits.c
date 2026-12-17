@@ -17,7 +17,7 @@
 int Kind27Wait(Actor *a)
 {
     AnimStep(a);
-    if (!a->own.bytes[OWN_42])
+    if (!a->own.k27.open)
         return ACTOR_GOES_ON;
     if (g.health && ActorHitsTestBox(a)) {
         SoundQueueAdd(0x4F);
@@ -36,8 +36,8 @@ int Kind27Wait(Actor *a)
 int Kind30Wait(Actor *a)
 {
     AnimStep(a);
-    if ((a->spawn_byte & 0x07) == 0x07 && !a->own.bytes[OWN_43] && ActorTakesShot(a))
-        a->own.bytes[OWN_43]++;
+    if ((a->spawn_byte & 0x07) == 0x07 && !a->own.k30.shot && ActorTakesShot(a))
+        a->own.k30.shot++;
     return ActorEndOutOfRange(a, 0x18);
 }
 
@@ -50,8 +50,8 @@ int Kind30Wait(Actor *a)
 int Kind53Wait(Actor *a)
 {
     (void)ActorStompOrHurt(a);
-    if (!a->own.bytes[OWN_45] && g.actors[a->own.bytes[OWN_4E] | a->own.bytes[OWN_4F] << 8].own.bytes[OWN_46])
-        a->own.bytes[OWN_45] = 1;
+    if (!a->own.pair.let_go && g.actors[a->own.pair.other].own.pair.hit)
+        a->own.pair.let_go = 1;
     AnimStep(a);
     return ACTOR_GOES_ON;
 }

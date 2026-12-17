@@ -7,8 +7,8 @@
 #include "actor/kinds_d.h"
 #include "audio/sound.h"
 
-#define BOUNCED OWN_40          /* set once Aladdin has bounced off it */
-#define TIMER OWN_41            /* frames left of its part */
+/* its own bytes are own.k8c (kind_own.h's Kind8COwn) */
+static Kind8COwn *own(Actor *a) { return &a->own.k8c; }
 
 enum {
     RISE = ACTOR_RESUME_OWN,    /* each frame of its rise */
@@ -33,10 +33,10 @@ static void bounced(Actor *a)
  * WHAT IT DOES: Actor kind $8C: rises as kind $5D's does (Kind5DStart's
  * rise); then flags $80, anim_flags 2, palette byte 6, animation $11. Each
  * frame, its maker gone (Kind5DParentGone): the last part; else Aladdin
- * bouncing off it (ActorBouncesPlayer): BOUNCED 1, Kind8CBounced, TIMER $B0,
- * and each frame the same tests (Kind8CBounced on a bounce) and TIMER down
- * to 0. The last part: anim_flags bit 4 set; TIMER $57; each frame a
- * bounce (Kind8CBounced) and TIMER down to 0; then it ends.
+ * bouncing off it (ActorBouncesPlayer): bounced 1, Kind8CBounced, timer $B0,
+ * and each frame the same tests (Kind8CBounced on a bounce) and timer down
+ * to 0. The last part: anim_flags bit 4 set; timer $57; each frame a
+ * bounce (Kind8CBounced) and timer down to 0; then it ends.
  */
 int Kind8CStart(Actor *a)
 {
@@ -58,9 +58,9 @@ int Kind8CStart(Actor *a)
         if (!Kind5DParentGone(a)) {
             if (!ActorBouncesPlayer(a))
                 return 1;
-            a->own.bytes[BOUNCED] = 1;
+            own(a)->bounced = 1;
             bounced(a);
-            a->own.bytes[TIMER] = 0xB0;
+            own(a)->timer = 0xB0;
             a->resume = UNTIL_GONE;
             return 1;
         }
@@ -69,14 +69,14 @@ int Kind8CStart(Actor *a)
         if (!Kind5DParentGone(a)) {
             if (ActorBouncesPlayer(a))
                 bounced(a);
-            if (--a->own.bytes[TIMER])
+            if (--own(a)->timer)
                 return 1;
         }
         break;
     case LAST:
         if (ActorBouncesPlayer(a))
             bounced(a);
-        if (--a->own.bytes[TIMER])
+        if (--own(a)->timer)
             return 1;
         return ActorEndPlaced(a);
     default:
@@ -84,7 +84,7 @@ int Kind8CStart(Actor *a)
     }
     /* its maker has gone, or the time is up */
     a->anim_flags |= 0x10;
-    a->own.bytes[TIMER] = 0x57;
+    own(a)->timer = 0x57;
     a->resume = LAST;
     return 1;
 }

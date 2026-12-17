@@ -83,8 +83,8 @@ int ActorEndFarWithChildren(Actor *a)
     if ((uint16_t)(g.range_x - pixels(a->x) + 0x100 + view.dx) < (uint16_t)(0x200 + 2 * view.dx)
         && (uint16_t)(g.range_y - pixels(a->y) + 0x100 + view.dy) < (uint16_t)(0x200 + 2 * view.dy))
         return ACTOR_GOES_ON;
-    ActorFreePlaced(&g.actors[a->own.bytes[OWN_40]]);
-    if (a->own.bytes[OWN_44] != 1)
-        ActorFreePlaced(&g.actors[a->own.bytes[OWN_42]]);
+    ActorFreePlaced(&g.actors[a->own.keeper.child[0].index]);
+    if (a->own.keeper.count != 1)
+        ActorFreePlaced(&g.actors[a->own.keeper.child[1].index]);
     return ActorEndPlaced(a);
 }

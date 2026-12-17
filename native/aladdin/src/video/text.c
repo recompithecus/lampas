@@ -9,7 +9,7 @@
 #include "video/video.h"
 
 #define TEXT_WORDS (32 * 32)
-#define BLANK 0x0020
+#define BLANK 0x0020                /* a map word of the layouts': the blank tile */
 
 /* one map word at byte offset `at` (the original's index), kept to the map */
 static void put(uint16_t at, uint16_t word)
@@ -23,7 +23,7 @@ static void put(uint16_t at, uint16_t word)
         }
         return;
     }
-    g.text_map[at / 2u] = word;
+    g.text_map[at / 2u] = text_cell(word);
 }
 
 /*

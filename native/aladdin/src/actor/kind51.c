@@ -23,9 +23,9 @@ enum {
 /* The cycle's top: down for 64 frames, or 144 with $07 bit 0 set. */
 static int cycle(Actor *a)
 {
-    a->own.bytes[OWN_41] = 0;
+    a->own.k51.landable = 0;
     AnimStart(a, 0);
-    a->own.bytes[OWN_40] = (a->spawn_byte & 0x01) ? 0x90 : 0x40;
+    a->own.k51.frames = (a->spawn_byte & 0x01) ? 0x90 : 0x40;
     a->resume = DOWN;
     return 1;
 }
@@ -34,7 +34,7 @@ static int cycle(Actor *a)
 static int variant_play(Actor *a)
 {
     AnimStart(a, 5);
-    a->own.bytes[OWN_40] = 0x58;
+    a->own.k51.frames = 0x58;
     a->resume = VARIANT_PLAY;
     return 1;
 }
@@ -67,7 +67,7 @@ static int turn_away(Actor *a)
  */
 int Kind51Start(Actor *a)
 {
-    uint8_t *frames = &a->own.bytes[OWN_40];
+    uint8_t *frames = &a->own.k51.frames;
 
     switch (a->resume) {
     case ACTOR_START:
@@ -75,7 +75,7 @@ int Kind51Start(Actor *a)
         a->flags |= 0x90;
         if (!(a->spawn_byte & 0x02))
             return cycle(a);
-        a->own.bytes[OWN_41] = 0;
+        a->own.k51.landable = 0;
         if (!(a->spawn_byte & 0x04))
             return variant_play(a);
         *frames = 0x0A;
@@ -91,7 +91,7 @@ int Kind51Start(Actor *a)
             return 1;
         AnimStart(a, 1);
         *frames = 0x80;
-        a->own.bytes[OWN_41]++;
+        a->own.k51.landable++;
         a->resume = UP;
         return 1;
     case UP:
@@ -148,7 +148,7 @@ int Kind51Start(Actor *a)
  */
 int ActorWaitWake(Actor *a)
 {
-    if (!(a->spawn_byte & 0x02) && a->own.bytes[OWN_41] && PlayerLandsOnActor(a)) {
+    if (!(a->spawn_byte & 0x02) && a->own.k51.landable && PlayerLandsOnActor(a)) {
         a->state |= 0x8C;
         a->flags &= (uint8_t)~0x80;
     }

@@ -11,9 +11,6 @@
  * ActorStartChild1E, 83:C332 ActorStartChild1E5, 83:C33A
  * ActorStartTwoChildren, 83:C4EC ChildStartListed.
  */
-#include <stddef.h>
-#include <string.h>
-
 #include "actor/kinds_c.h"
 #include "data/kinds_c_tables.h"
 #include "player/player.h"
@@ -27,28 +24,8 @@
 #define K3D_BOX_HALF_Y 60       /* and 60 up and down */
 #define K3D_SOUND 0x4E          /* the sound of its top */
 
-/* its own bytes: as the riding thing keeps them (a keeper keeps its
-   children's indices in g.actors at +$40 and +$42 and their number at +$44) */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t frames;             /* +$40: frames left of a bob move */
-    uint8_t x_was[2];           /* +$41-$42: x_count as it was the frame before */
-    uint8_t y_was[2];           /* +$43-$44: y_count as it was */
-    uint8_t x_count[2];         /* +$45-$46: nonzero: the player within its box across */
-    uint8_t y_count[2];         /* +$47-$48: in the box up and down */
-    uint8_t ridden;             /* +$49: nonzero: the player rides it */
-    uint8_t unused4c[OWN_4A - OWN_4C];
-    uint8_t unused4a;
-    uint8_t no_hurt;            /* +$4B: nonzero: touching it from below does not hurt */
-} Kind3DOwn;
+static Kind3DOwn *own(Actor *a) { return &a->own.k3d; }
 
-_Static_assert(sizeof(Kind3DOwn) <= OWN_BYTES, "a view fits the own bytes");
-_Static_assert(offsetof(Kind3DOwn, ridden) == OWN_49 && offsetof(Kind3DOwn, no_hurt) == OWN_4B, "the view follows OwnPlace");
-
-static Kind3DOwn *own(Actor *a) { return (Kind3DOwn *)a->own.bytes; }
-
-static uint16_t word(const uint8_t *b) { return (uint16_t)(b[0] | b[1] << 8); }
-static void set_word(uint8_t *b, uint16_t v) { b[0] = (uint8_t)v; b[1] = (uint8_t)(v >> 8); }
 
 enum {
     KEEPER = ACTOR_RESUME_OWN,  /* the keeper: each frame */
@@ -72,9 +49,9 @@ static void box_count(Actor *a)
     Actor *player = &g.actors[0];
 
     if ((uint16_t)(pixels(a->x) - pixels(player->x) + K3D_BOX_HALF_X) < 2 * K3D_BOX_HALF_X)
-        set_word(o->x_count, (uint16_t)(word(o->x_count) + 1));
+        o->x_count = (uint16_t)(o->x_count + 1);
     if ((uint16_t)(pixels(a->y) - pixels(player->y) + K3D_BOX_HALF_Y) < 2 * K3D_BOX_HALF_Y)
-        set_word(o->y_count, (uint16_t)(word(o->y_count) + 1));
+        o->y_count = (uint16_t)(o->y_count + 1);
 }
 
 /* 83:C441: pushed off to the side, y_count up. */
@@ -84,7 +61,7 @@ static void side_push(Actor *a)
     uint16_t x = pixels(a->x);
 
     player->x = with_pixels(player->x, view_pos(x) >= view_pos(pixels(player->x)) ? (uint16_t)(x - K3D_LEFT) : (uint16_t)(x + K3D_RIGHT));
-    set_word(own(a)->y_count, (uint16_t)(word(own(a)->y_count) + 1));
+    own(a)->y_count = (uint16_t)(own(a)->y_count + 1);
 }
 
 /*
@@ -100,24 +77,24 @@ static void contact(Actor *a)
     Kind3DOwn *o = own(a);
     Actor *player = &g.actors[0];
 
-    memcpy(o->x_was, o->x_count, 2);
-    memcpy(o->y_was, o->y_count, 2);
-    set_word(o->x_count, 0);
-    set_word(o->y_count, 0);
+    o->x_was = o->x_count;
+    o->y_was = o->y_count;
+    o->x_count = 0;
+    o->y_count = 0;
     if (o->ridden) {
         PlayerMoveWithActor(a);
         (void)PlayerEnter8CFacing(a);
         box_count(a);
-        if (!g.player_in_air && word(o->x_count) && word(o->y_count))
+        if (!g.player_in_air && o->x_count && o->y_count)
             g.player_on_actor++;
         else
             o->ridden = 0;
         return;
     }
     box_count(a);
-    if (!word(o->x_count) || !word(o->y_count))
+    if (!o->x_count || !o->y_count)
         return;
-    if (o->y_was[0]) {
+    if ((uint8_t)o->y_was) {          /* its low byte alone, as the original's */
         side_push(a);
         return;
     }
@@ -132,7 +109,7 @@ static void contact(Actor *a)
     if (a->spawn_byte && !o->no_hurt)
         (void)PlayerEnter8CFacing(a);
     if (g.player_in_air) {
-        set_word(o->y_count, 0);
+        o->y_count = 0;
         return;
     }
     side_push(a);
@@ -154,20 +131,21 @@ static void bob_step(Actor *a, uint8_t entry)
  * @routine 83:C4EC ChildStartListed
  * WHAT IT DOES: Starts a child of kind $3D at spawn point `at` with +$07
  * `byte07`, and keeps its record (its index in g.actors) in the actor's
- * list of children (+$40 + 2 * +$44), counting +$44 up.
+ * list of children (own.keeper: +$40 + 2 * +$44), counting +$44 up.
  */
 static void child_start(Actor *a, uint8_t at, uint8_t byte07)
 {
     Actor *child;
-    uint8_t n = a->own.bytes[OWN_44];
+    KeeperOwn *k = &a->own.keeper;
+    uint8_t n = k->count;
 
     a->spawn_at = at;
     a->spawn_byte = byte07;
     child = ActorCreateChild(a, 0x3D);
     if (!child)
         return;
-    a->own.bytes[OWN_40 + 2 * n] = (uint8_t)(child - g.actors);
-    a->own.bytes[OWN_44] = (uint8_t)(n + 1);
+    k->child[n].index = (uint8_t)(child - g.actors);
+    k->count = (uint8_t)(n + 1);
 }
 
 /*
@@ -217,8 +195,8 @@ static int bob_start(Actor *a)
 
     a->spawn_byte &= 0x01;
     a->anim_flags = 0x02;
-    set_word(o->x_was, 0);
-    set_word(o->y_was, 0);
+    o->x_was = 0;
+    o->y_was = 0;
     o->ridden = 0;
     AnimStart(a, a->spawn_byte);
     a->flags = 0x90;
@@ -239,7 +217,7 @@ static int start(Actor *a)
 {
     if (a->spawn_byte >= 4)
         return bob_start(a);
-    a->own.bytes[OWN_44] = 0;
+    a->own.keeper.count = 0;
     if (g.free_pool_top < 0 || 2 * g.free_pool_top < k3d_records_needed(a->spawn_byte))
         return ActorEndPlaced(a);
     children_start(a, a->spawn_byte);

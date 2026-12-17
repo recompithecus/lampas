@@ -27,15 +27,7 @@
 /* its own bytes: the chain's builder keeps the last child (a record index)
    at +$40 and how many at +$42; a child its number at +$40 and, when
    another follows, that one's index at +$4E */
-typedef struct {
-    uint8_t before[OWN_40];
-    uint8_t last[2];            /* +$40-$41: the last child made (its index in g.actors; 0 none) */
-    uint8_t count;              /* +$42: children made so far */
-} Kind81Own;
-
-_Static_assert(sizeof(Kind81Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static Kind81Own *own(Actor *a) { return (Kind81Own *)a->own.bytes; }
+static Kind81Own *own(Actor *a) { return &a->own.k81; }
 
 enum {
     WAIT_GROUND = ACTOR_RESUME_OWN, /* each frame until he stands at x $1E0 or more */
@@ -62,7 +54,7 @@ static void chain_add(Actor *a, uint8_t kind)
 {
     Kind81Own *o = own(a);
     Actor *child = ActorCreateChild(a, kind);
-    uint16_t last = (uint16_t)(o->last[0] | o->last[1] << 8);
+    uint16_t last = o->last;
     uint16_t me;
 
     if (!child)
@@ -70,14 +62,12 @@ static void chain_add(Actor *a, uint8_t kind)
     me = (uint16_t)(child - g.actors);
     if (last) {
         child->next = &g.actors[last];
-        g.actors[last].own.bytes[OWN_4E] = (uint8_t)me;
-        g.actors[last].own.bytes[OWN_4F] = (uint8_t)(me >> 8);
+        g.actors[last].own.chain.next_made = me;
     }
     child->x = with_pixels(child->x, pixels(a->x));
     child->y = with_pixels(child->y, pixels(a->y));
-    child->own.bytes[OWN_40] = o->count++;
-    o->last[0] = (uint8_t)me;
-    o->last[1] = (uint8_t)(me >> 8);
+    child->own.chain.number = o->count++;
+    o->last = me;
 }
 
 /*
@@ -97,14 +87,14 @@ static void chain_build_nine(Actor *a)
     a->x = with_pixels(a->x, CHAIN_X);
     a->y = with_pixels(a->y, CHAIN_Y);
     a->spawn_at = 0;
-    o->last[0] = o->last[1] = 0;
+    o->last = 0;
     o->count = 0;
     for (i = 0; i < 9; i++) {
         chain_add(a, kinds[i]);
         if (i == 0)
-            g.chain_head = &g.actors[o->last[0] | o->last[1] << 8];
+            g.chain_head = &g.actors[o->last];
     }
-    g.chain_tail = &g.actors[o->last[0] | o->last[1] << 8];
+    g.chain_tail = &g.actors[o->last];
 }
 
 /* The fixed colour, all three parts, one step up or down; returns the red. */
@@ -213,15 +203,15 @@ int Kind81Code(Actor *a)
             return 1;
         SoundQueueAdd(0x46);
         g.bg_map[1] = VIDEO_MAP_FRONT;      /* BG2's map the play field's: the original's $49 */
-        g.vram_upload_number = 0x0A;
+        VideoUploadNumbered(0x0A);
         a->resume = UPLOAD_SECOND;
         return 1;
     case UPLOAD_SECOND:
-        g.vram_upload_number = 0x0B;
+        VideoUploadNumbered(0x0B);
         a->resume = FLASH_HELD;
         return 8;
     case FLASH_HELD:
-        g.line_effects_on = 0x0E;
+        g.line_effects_on = LINES_ON_LEVEL_1 | LINES_ON_LEVEL_2 | LINES_ON_LEVEL_3;   /* level $11's three tables */
         g.main_layers = 0x15;
         a->resume = FLASH_DOWN;
         return 1;

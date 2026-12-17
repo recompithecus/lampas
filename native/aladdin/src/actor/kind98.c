@@ -21,25 +21,7 @@
    kinds $9A and $23 do not read before they set it: 0 here. */
 #define SPAWN_FACING 0x08
 
-typedef struct {
-    uint8_t b0a;
-    uint8_t hits;               /* +$11: hits left (6 as it starts); counted down by the hit code */
-    uint8_t before[OWN_40 - OWN_13];
-    uint8_t frames;             /* +$40: frames left of a wait */
-    uint8_t b41;
-    uint8_t steps;              /* +$42: frames left of a move; throws left (the $07 of each kind $A5) */
-    uint8_t b43;
-    uint8_t left;               /* +$44: 0 it flies right across next, else left */
-    uint8_t b45;
-    uint8_t hit;                /* +$46: nonzero while hit: its wait does not hurt or turn shots */
-    uint8_t b47;
-    uint8_t turns;              /* +$48: nonzero: the next turn at the left edge spawns kind $23 */
-    uint8_t rising;             /* +$49: ActorBobY's way */
-} Kind98Own;
-
-_Static_assert(sizeof(Kind98Own) <= OWN_BYTES, "a view fits the own bytes");
-
-static inline Kind98Own *own(Actor *a) { return (Kind98Own *)a->own.bytes; }
+static inline Kind98Own *own(Actor *a) { return &a->own.k98; }
 
 enum {
     START_SET = ACTOR_RESUME_OWN,   /* after its first $80 frames */
@@ -122,7 +104,7 @@ static int cycle(Actor *a)
 {
     set_y_low(a, TOP);
     a->y &= ~0xFFu;
-    own(a)->rising = 0;
+    a->own.bob.rising = 0;
     ActorSpeedYClear(a);
     a->accel_y = 0x06;
     return cycle_clear_x(a);
@@ -200,7 +182,7 @@ int Kind98Start(Actor *a)
 {
     switch (a->resume) {
     case ACTOR_START:
-        own(a)->hits = 6;
+        a->own.head.health = 6;      /* +$11: its hits left */
         g.boss_beaten = 0;
         own(a)->turns = 0;
         g.scroll_x_held = (uint16_t)((g.scroll_x_held & 0xFF00) | 0x01);
@@ -309,7 +291,7 @@ int Kind98Start(Actor *a)
     case ACTOR_START_SECOND:
         return Kind98Hit(a);
     case HIT_POSE:
-        if (!own(a)->hits) {
+        if (!a->own.head.health) {
             g.scene_cue_first = 1;
             g.boss_beaten++;
             AnimStart(a, 0x01);
@@ -341,7 +323,7 @@ int Kind98Start(Actor *a)
         if (y_low(a) > TOP)
             return 1;
         set_y_low(a, TOP);
-        own(a)->rising = 0;
+        a->own.bob.rising = 0;
         ActorSpeedYClear(a);
         a->accel_y = 0x06;
         a->anim_flags &= (uint8_t)~0x10;
