@@ -1,0 +1,59 @@
+cmake_minimum_required(VERSION 3.20)
+project(aladdin C)
+if(APPLE)
+  enable_language(OBJC)
+endif()
+add_subdirectory(${NSHVC_ROOT} nshvc)
+include(${NSHVC_ROOT}/cmake/NshvcGame.cmake)
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/../../release/VERSION game_version LIMIT_COUNT 1)
+
+# the game, and the first launch (../setup/setup.h): the player's ROM made into the game's data. The converter's files of
+# tables take in the game's (src/data/*_tables.c, with their readers) and add the decoders that fill them
+set(setup ${CMAKE_CURRENT_SOURCE_DIR}/../setup)
+file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS src/*.c)
+<<<<<<<
+file(GLOB convert_sources CONFIGURE_DEPENDS ${setup}/convert/*.c)
+list(REMOVE_ITEM convert_sources ${setup}/convert/main.c)
+foreach(file ${convert_sources})
+  get_filename_component(name ${file} NAME)
+  list(REMOVE_ITEM game_sources ${CMAKE_CURRENT_SOURCE_DIR}/src/data/${name})
+endforeach()
+if(APPLE)
+  set(setup_screens ${setup}/setup_macos.m)
+elseif(WIN32)
+  set(setup_screens ${setup}/setup_windows.c ${setup}/game.rc)
+else()
+  set(setup_screens ${setup}/setup_linux.c)
+endif()
+nshvc_game(aladdin SOURCES ${game_sources} ${convert_sources} ${setup}/setup.c ${setup}/files.c ${setup}/md5.c ${setup_screens}
+  ICON icon/icon.png TITLE "Aladdin")
+target_include_directories(aladdin PRIVATE src ${setup} ${setup}/convert)
+target_compile_options(aladdin PRIVATE $<$<COMPILE_LANGUAGE:C>:-std=gnu11> $<$<COMPILE_LANGUAGE:C,OBJC>:-Wall -Wextra>)
+if(NSHVC_HOST STREQUAL "null")
+  target_compile_definitions(aladdin PRIVATE ALADDIN_DEV_BOT_BUILD)     # the developer's player (src/system/dev_bot.c)
+endif()
+
+if(APPLE)
+  set_source_files_properties(${setup_screens} PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+  set_target_properties(aladdin PROPERTIES MACOSX_BUNDLE_GUI_IDENTIFIER com.strutb.aladdin
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${game_version}" MACOSX_BUNDLE_BUNDLE_VERSION "${game_version}")
+  target_link_libraries(aladdin PRIVATE "-framework Cocoa")
+elseif(WIN32)
+  # game.rc: the manifest (common controls 6, UTF-8 names) and the version; the icon is nshvc_game's
+  string(REPLACE "." ";" parts ${game_version})
+  list(GET parts 0 major)
+  list(GET parts 1 minor)
+  string(REGEX REPLACE "^0+([0-9])" "\\1" minor ${minor})
+  set_source_files_properties(${setup}/game.rc PROPERTIES
+    COMPILE_DEFINITIONS "GAME_VER_MAJOR=${major};GAME_VER_MINOR=${minor};GAME_VERSION=${game_version}"
+    INCLUDE_DIRECTORIES ${setup} OBJECT_DEPENDS "${setup}/game.manifest;${CMAKE_CURRENT_SOURCE_DIR}/../../release/VERSION")
+  target_link_libraries(aladdin PRIVATE comctl32 ole32 shell32 uuid)
+endif()
+=======
+nshvc_game(aladdin SOURCES ${game_sources} ASSETS assets ICON icon/icon.png TITLE "Aladdin")
+target_include_directories(aladdin PRIVATE src)
+target_compile_options(aladdin PRIVATE -std=gnu11 -Wall -Wextra)
+# Save-file mtimes: 6.17 has no public metadata query. Ask the same host for
+# the folder that nshvc_save_read uses rather than duplicating its path rules.
+target_include_directories(aladdin PRIVATE ${NSHVC_ROOT}/src/host)
+>>>>>>>
