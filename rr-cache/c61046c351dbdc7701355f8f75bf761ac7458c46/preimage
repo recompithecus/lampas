@@ -1,0 +1,431 @@
+/*
+ * menu_art.c: the menu's pictures (menu_art.h).
+ *
+ * The text is the game's 8 x 8 text tiles (unpack set 1, the options screen's; a tile's number is the character's ASCII)
+ * and the hand is the options screen's cursor (tiles $7E, $02-$04, $12-$14), coloured with the palettes that screen loads
+ * (set $08: the gold of its items, the cream, the pink of its title, the glove's blue). The frame, the controls list's bars
+ * and its cells are drawn from the gold's colours.
+ */
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "data/data.h"
+#include "pause/menu_art.h"
+#include "system/screen_mode.h"
+
+#define FONT_BYTES 4096                 /* the text tiles: 256 of 16 bytes, 2 bits a pixel */
+#define FONT_SET 1                      /* the unpack set the options screen puts at $5000 */
+#define PALETTE_SET 0x08                /* the options screen's text palettes: 0 glove, 1 cream, 2 gold, 3 pink */
+
+enum { PAL_GLOVE, PAL_CREAM, PAL_GOLD, PAL_PINK };
+
+static uint8_t font[FONT_BYTES];
+static uint32_t colour[4][4];           /* [palette][pixel value]; 0 is see-through */
+static int ready;
+
+/* Three boxes. The list at the left; the controls at the right, a heading line, then a row for each action, its name at the
+   left and its cells at the right (the key's, where listed, then the controller button's), the chosen row lit across the
+   box and its chosen cell framed, and DEFAULTS; along the foot what the chosen item is, and how a setting stands */
+#define BOX_Y 36
+#define BOX_H 170
+#define LIST_BOX_X 10
+#define LIST_BOX_W 130
+#define HAND_X 16
+#define ITEM_X 44
+#define ITEM_DOWN 20
+#define GROUP_APART 31                  /* more between two groups: QUIT is level with DEFAULTS */
+#define ITEM_Y0 48
+#define ROWS_BOX_X 144
+#define ROWS_BOX_W(keys) (PAUSE_W(keys) - 10 - ROWS_BOX_X)
+#define HEAD_Y 43
+#define ROW_Y(r) (56 + 14 * (r))
+#define ROW_H 14
+#define ACTION_X 153
+#define CELL_W 84
+#define CELL_H 12
+#define CELL_X(col, keys) ((col) == MENU_COL_KEY || !(keys) ? 220 : 307)
+#define DEFAULTS_Y 190
+#define DEFAULTS_X (ACTION_X + 28)      /* the hand stands before it */
+#define ROW_LIT 0xFF3A2010u             /* the chosen row's bar */
+#define CELL_FILL 0xFF100804u
+#define FOOT_Y 209
+#define FOOT_H 20
+#define HINT_Y 233
+
+static uint32_t rgb(uint16_t c)
+{
+    unsigned r = c & 31u, g = c >> 5 & 31u, b = c >> 10 & 31u;
+
+    return 0xFF000000u | ((r * 255u + 15u) / 31u) << 16 | ((g * 255u + 15u) / 31u) << 8 | ((b * 255u + 15u) / 31u);
+}
+
+#define FILL 0.94f                      /* of the safe area the panel may take, each way */
+#define MAX_D 6                         /* image pixels to a game pixel, at most (a bigger window scales these) */
+
+void menu_art_layout_of(int panel_w, int panel_h, float l, float t, float w, float h, float *scale, int *d, float *ox, float *oy)
+{
+    float s = fminf(w * FILL / (float)panel_w, h * FILL / (float)panel_h);
+
+    if (s >= 1)
+        s = floorf(s);
+    *scale = s;
+    *d = s < 1 ? 1 : (int)s > MAX_D ? MAX_D : (int)s;
+    *ox = floorf(l + (w - (float)panel_w * s) / 2);
+    *oy = floorf(t + (h - (float)panel_h * s) / 2);
+}
+
+void menu_art_layout(float l, float t, float w, float h, float *scale, int *d, float *ox, float *oy)
+{
+    menu_art_layout_of(MENU_W, MENU_H, l, t, w, h, scale, d, ox, oy);
+}
+
+void menu_art_start(void)
+{
+    UnpackSetEntry u;
+    int p, v;
+
+    if (ready)
+        return;
+    ready = 1;
+    u = unpack_set(FONT_SET);
+    memset(font, 0, sizeof font);
+    if (u.graphics.length <= FONT_BYTES)
+        memcpy(font, u.graphics.bytes, u.graphics.length);
+    for (p = 0; p < 4; p++)
+        for (v = 0; v < 4; v++)
+            colour[p][v] = v ? rgb(palette_load_colour(PALETTE_SET, (uint16_t)(p * 4 + v))) : 0;
+}
+
+/* ---- drawing, in game pixels ---- */
+
+typedef struct { uint32_t *px; int d, w, h; } Art;      /* w x h game pixels */
+
+static void rect(Art *a, int x, int y, int w, int h, uint32_t c)
+{
+    int i, j, W = a->w * a->d, H = a->h * a->d;
+
+    for (j = y * a->d; j < (y + h) * a->d && j < H; j++)
+        for (i = x * a->d; i < (x + w) * a->d && i < W; i++)
+            if (i >= 0 && j >= 0)
+                a->px[j * W + i] = c;
+}
+
+static void dot(Art *a, int x, int y, uint32_t c) { rect(a, x, y, 1, 1, c); }
+
+/* a text tile at game pixel (x, y), each of its pixels s game pixels square */
+static void tile(Art *a, int t, int pal, int x, int y, int s)
+{
+    int r, c;
+
+    for (r = 0; r < 8; r++) {
+        uint8_t lo = font[t * 16 + 2 * r], hi = font[t * 16 + 2 * r + 1];
+
+        for (c = 0; c < 8; c++) {
+            int v = (lo >> (7 - c) & 1) | (hi >> (7 - c) & 1) << 1;
+
+            if (v)
+                rect(a, x + c * s, y + r * s, s, s, colour[pal][v]);
+        }
+    }
+}
+
+/* the text tiles are the original's: its punctuation is not at ASCII's places (tiles $21-$2F: $ L ' ! ? ; : , . " ( ) X - =) */
+static int font_tile(int ch)
+{
+    switch (ch) {
+    case '\'': return 0x23;
+    case '!': return 0x24;
+    case '?': return 0x25;
+    case ';': return 0x26;
+    case ':': return 0x27;
+    case ',': return 0x28;
+    case '.': return 0x29;
+    case '"': return 0x2A;
+    case '(': return 0x2B;
+    case ')': return 0x2C;
+    case '-': case '+': return 0x2E;    /* there is no +: text() puts the upright through a - */
+    case '=': return 0x2F;
+    default: return ch;
+    }
+}
+
+static void text(Art *a, const char *s, int pal, int x, int y, int scale)
+{
+    for (; *s; s++, x += 8 * scale) {
+        int ch = (unsigned char)*s, plus = ch == '+';
+
+        if (ch >= 'a' && ch <= 'z')
+            ch -= 32;
+        ch = font_tile(ch);
+        if (ch != ' ')
+            tile(a, ch, pal, x, y, scale);
+        if (plus)
+            rect(a, x + 3 * scale, y + scale, 2 * scale, 6 * scale, colour[pal][1]);
+    }
+}
+
+static int text_w(const char *s) { return (int)strlen(s) * 8; }
+
+/* the options screen's cursor: a hand pointing right, 24 x 24, its top left at (x, y) */
+static void hand(Art *a, int x, int y)
+{
+    tile(a, 0x7E, PAL_GLOVE, x + 8, y, 1);
+    tile(a, 0x02, PAL_GOLD, x, y + 8, 1);
+    tile(a, 0x03, PAL_GLOVE, x + 8, y + 8, 1);
+    tile(a, 0x04, PAL_GLOVE, x + 16, y + 8, 1);
+    tile(a, 0x12, PAL_GOLD, x, y + 16, 1);
+    tile(a, 0x13, PAL_GLOVE, x + 8, y + 16, 1);
+    tile(a, 0x14, PAL_GLOVE, x + 16, y + 16, 1);
+}
+
+/* ---- the frame ---- */
+
+static void frame(Art *a, int x, int y, int w, int h, uint32_t outer, uint32_t mid, uint32_t light)
+{
+    rect(a, x, y, w, 1, outer); rect(a, x, y + h - 1, w, 1, outer);
+    rect(a, x, y, 1, h, outer); rect(a, x + w - 1, y, 1, h, outer);
+    rect(a, x + 1, y + 1, w - 2, 1, mid); rect(a, x + 1, y + h - 2, w - 2, 1, mid);
+    rect(a, x + 1, y + 1, 1, h - 2, mid); rect(a, x + w - 2, y + 1, 1, h - 2, mid);
+    rect(a, x + 2, y + 2, w - 4, 1, light); rect(a, x + 2, y + h - 3, w - 4, 1, light);
+    rect(a, x + 2, y + 2, 1, h - 4, light); rect(a, x + w - 3, y + 2, 1, h - 4, light);
+    rect(a, x + 3, y + 3, w - 6, 1, outer); rect(a, x + 3, y + h - 4, w - 6, 1, outer);
+    rect(a, x + 3, y + 3, 1, h - 6, outer); rect(a, x + w - 4, y + 3, 1, h - 6, outer);
+}
+
+static void panel(Art *a, const char *title)
+{
+    uint32_t dark, mid, light;
+    int i;
+
+    menu_art_start();
+    dark = colour[PAL_GOLD][3], mid = colour[PAL_GOLD][2], light = colour[PAL_GOLD][1];
+    rect(a, 0, 0, a->w, a->h, 0xF2080402u);
+    frame(a, 0, 0, a->w, a->h, dark, mid, light);
+    for (i = 0; i < 4; i++) {           /* a stud in each corner, as the screens' flourishes close the corners */
+        int x = i & 1 ? a->w - 10 : 5, y = i & 2 ? a->h - 10 : 5;
+
+        rect(a, x, y, 5, 5, dark);
+        rect(a, x + 1, y + 1, 3, 3, mid);
+        dot(a, x + 2, y + 2, light);
+    }
+    text(a, title, PAL_PINK, (a->w - text_w(title) * 2) / 2, 10, 2);
+    rect(a, 20, 30, a->w - 40, 1, dark);
+    rect(a, 20, 31, a->w - 40, 1, mid);
+}
+
+void menu_art_panel(uint32_t *px, int d, const char *title)
+{
+    Art a = { px, d, MENU_W, MENU_H };
+
+    panel(&a, title);
+}
+
+void menu_art_text(uint32_t *px, int d, const char *s, int pal, int x, int y, int scale)
+{
+    Art a = { px, d, MENU_W, MENU_H };
+
+    menu_art_start();
+    text(&a, s, pal, x, y, scale);
+}
+
+int menu_art_text_w(const char *s) { return text_w(s); }
+
+void menu_art_hand(uint32_t *px, int d, int x, int y)
+{
+    Art a = { px, d, MENU_W, MENU_H };
+
+    menu_art_start();
+    hand(&a, x, y);
+}
+
+void menu_art_box(uint32_t *px, int d, int x, int y, int w, int h, int bright)
+{
+    Art a = { px, d, MENU_W, MENU_H };
+
+    menu_art_start();
+    frame(&a, x, y, w, h, colour[PAL_GOLD][3], bright ? colour[PAL_CREAM][2] : colour[PAL_GOLD][2], bright ? colour[PAL_CREAM][1] : colour[PAL_GOLD][1]);
+}
+
+void menu_art_blit(uint32_t *px, int d, int x, int y, const uint32_t *src, int w, int h)
+{
+    Art a = { px, d, MENU_W, MENU_H };
+    int i, j;
+
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++)
+            rect(&a, x + i, y + j, 1, 1, src[j * w + i]);
+}
+
+/* ---- the pause menu ---- */
+
+static void gold_frame(Art *a, int x, int y, int w, int h)
+{
+    frame(a, x, y, w, h, colour[PAL_GOLD][3], colour[PAL_GOLD][2], colour[PAL_GOLD][1]);
+}
+
+void menu_art_static(uint32_t *px, int d, int keys)
+{
+    Art a = { px, d, PAUSE_W(keys), PAUSE_H };
+    int c;
+
+    panel(&a, "PAUSED");
+    gold_frame(&a, LIST_BOX_X, BOX_Y, LIST_BOX_W, BOX_H);
+    gold_frame(&a, ROWS_BOX_X, BOX_Y, ROWS_BOX_W(keys), BOX_H);
+    gold_frame(&a, LIST_BOX_X, FOOT_Y, a.w - 2 * LIST_BOX_X, FOOT_H);
+    text(&a, "ACTION", PAL_PINK, ACTION_X, HEAD_Y, 1);
+    for (c = keys ? MENU_COL_KEY : MENU_COL_CTL; c <= MENU_COL_CTL; c++) {
+        const char *h = c == MENU_COL_KEY ? "KEY" : "BUTTON";
+
+        text(&a, h, PAL_PINK, CELL_X(c, keys) + (CELL_W - text_w(h)) / 2, HEAD_Y, 1);
+    }
+    rect(&a, ROWS_BOX_X + 6, ROW_Y(0) - 3, ROWS_BOX_W(keys) - 12, 1, colour[PAL_GOLD][3]);
+}
+
+/* a row's cell at (x, y): framed in the gold's dark, or its light and mid when chosen, its text centred */
+static void cell(Art *a, int x, int y, const char *s, int pal, int on)
+{
+    int in = on ? 2 : 1;
+
+    rect(a, x, y, CELL_W, CELL_H, on ? colour[PAL_GOLD][1] : colour[PAL_GOLD][3]);
+    if (on)
+        rect(a, x + 1, y + 1, CELL_W - 2, CELL_H - 2, colour[PAL_GOLD][2]);
+    rect(a, x + in, y + in, CELL_W - 2 * in, CELL_H - 2 * in, CELL_FILL);
+    text(a, s, pal, x + (CELL_W - text_w(s)) / 2, y + (CELL_H - 8) / 2, 1);
+}
+
+static const char *item_name(int item, const MenuView *v)
+{
+    switch (item) {
+<<<<<<<
+    case MENU_DEFAULTS: return "DEFAULTS";
+    case MENU_RESUME: return "RESUME";
+    case MENU_SAVE: return "SAVE MENU";
+    case MENU_FULL: return "FULL SCREEN";
+    case MENU_FILTER: return "FILTER";
+    default: return v->quit_asked ? "REALLY?" : "QUIT";
+=======
+    case MENU_RESUME: strncpy(out, "RESUME", n); break;
+    case MENU_DEFAULTS: strncpy(out, "DEFAULTS", n); break;
+    case MENU_SAVE: strncpy(out, "SAVE MENU", n); break;
+    case MENU_MUSIC: strncpy(out, v->music_on ? "MUSIC ON" : "MUSIC OFF", n); break;
+    case MENU_FULL: strncpy(out, v->full_on ? "FULL SCREEN ON" : "FULL SCREEN OFF", n); break;
+    default: strncpy(out, v->quit_asked ? "REALLY QUIT" : "QUIT", n); break;
+>>>>>>>
+    }
+}
+
+/* the line at the foot: what a setting stands at goes after its name, of the rest it says what they do */
+static const char *foot(const MenuView *v, const char **now)
+{
+<<<<<<<
+    *now = "";
+    switch (v->chosen) {
+    case MENU_DEFAULTS: return "ALL CONTROLS AS THEY WERE";
+    case MENU_RESUME: return "BACK TO THE GAME";
+    case MENU_SAVE: return "SAVE OR LOAD A GAME";
+    case MENU_FULL:
+        *now = v->full_on ? "ON" : "OFF";
+        return "FULL SCREEN";
+    case MENU_FILTER:
+        *now = v->filter == FILTER_BEAM_SCAN ? "CATHODE (BEAM SCAN)" : v->filter == FILTER_CATHODE ? "CATHODE" : "OFF";
+        return "FILTER";
+    case MENU_QUIT: return v->quit_asked ? "CHOOSE IT AGAIN TO QUIT" : "UNSAVED PROGRESS IS LOST";
+    default:
+        if (v->asking >= 0) {
+            *now = v->action[v->asking];
+            return v->col == MENU_COL_KEY ? "PRESS A KEY FOR" : "PRESS A BUTTON FOR";
+        }
+        return v->col == MENU_COL_KEY ? "CHOOSE TO CHANGE THE KEY" : "CHOOSE TO CHANGE THE BUTTON";
+    }
+}
+
+/* the list closes up where FULL SCREEN is not offered */
+int menu_art_item_y(int item, int full_offered)
+{
+    int line = item - MENU_RESUME - (item > MENU_FULL && !full_offered);
+
+    if (item < MENU_ROWS)
+        return ROW_Y(item) + (ROW_H - 8) / 2;
+    if (item == MENU_DEFAULTS)
+        return DEFAULTS_Y;
+    return ITEM_Y0 + ITEM_DOWN * line + GROUP_APART * ((item >= MENU_FULL) + (item >= MENU_QUIT));
+}
+
+/* over the rest, in the middle: the beam scan was chosen and cannot be had here */
+static void too_slow(Art *a)
+{
+    static const char says[] = "120HZ+ DISPLAY REQUIRED";
+    int w = text_w(says) + 32, h = 36, x = (a->w - w) / 2, y = (a->h - h) / 2;
+
+    rect(a, x, y, w, h, 0xFF080402u);
+    gold_frame(a, x, y, w, h);
+    text(a, says, PAL_CREAM, x + 16, y + (h - 8) / 2, 1);
+=======
+    /* RESUME and DEFAULTS; SAVE MENU and FULL SCREEN; QUIT */
+    *col = (item == MENU_DEFAULTS || item == MENU_FULL || item == MENU_MUSIC);
+    *row = item >= MENU_QUIT ? 2 : item >= MENU_SAVE;
+>>>>>>>
+}
+
+void menu_art_dynamic(uint32_t *px, int d, const MenuView *v)
+{
+    Art a = { px, d, PAUSE_W(v->keys), PAUSE_H };
+    const char *says, *now;
+    int i, c, first = v->keys ? MENU_COL_KEY : MENU_COL_CTL;
+
+    menu_art_start();
+    for (i = 0; i < v->rows && i < MENU_ROWS; i++) {
+        int y = ROW_Y(i), on = v->chosen == i;
+
+        if (on)
+            rect(&a, ROWS_BOX_X + 5, y, ROWS_BOX_W(v->keys) - 10, ROW_H, ROW_LIT);
+        text(&a, v->action[i], on ? PAL_CREAM : PAL_GOLD, ACTION_X, y + (ROW_H - 8) / 2, 1);
+        for (c = first; c <= MENU_COL_CTL; c++) {
+            int asked = v->asking == i && v->col == c;
+
+            cell(&a, CELL_X(c, v->keys), y + (ROW_H - CELL_H) / 2, asked ? "PRESS" : c == MENU_COL_KEY ? v->key[i] : v->ctl[i],
+                 asked ? PAL_PINK : PAL_CREAM, on && v->col == c);
+        }
+    }
+    for (i = MENU_DEFAULTS; i < MENU_ITEMS; i++) {
+        int x = i == MENU_DEFAULTS ? DEFAULTS_X : ITEM_X, y = menu_art_item_y(i, v->full_offered);
+
+        if (i == MENU_FULL && !v->full_offered)
+            continue;
+        text(&a, item_name(i, v), v->chosen == i ? PAL_CREAM : PAL_GOLD, x, y, 1);
+        if (v->chosen == i)
+            hand(&a, x - (ITEM_X - HAND_X), y - 8);
+    }
+    says = foot(v, &now);
+    text(&a, says, PAL_GOLD, LIST_BOX_X + 10, FOOT_Y + (FOOT_H - 8) / 2, 1);
+    text(&a, now, PAL_CREAM, LIST_BOX_X + 10 + text_w(says) + (v->asking >= 0 ? 8 : 16), FOOT_Y + (FOOT_H - 8) / 2, 1);
+    text(&a, v->hint, PAL_CREAM, (a.w - text_w(v->hint)) / 2, HINT_Y, 1);
+    if (v->too_slow)
+        too_slow(&a);
+}
+
+int menu_art_item_at(float x, float y, int rows, int keys, int full_offered, int *col)
+{
+    int i, in_list = x >= LIST_BOX_X && x < LIST_BOX_X + LIST_BOX_W, in_rows = x >= ROWS_BOX_X && x < ROWS_BOX_X + ROWS_BOX_W(keys);
+
+    *col = MENU_COL_CTL;
+    for (i = MENU_DEFAULTS; i < MENU_ITEMS; i++) {
+        int top = menu_art_item_y(i, full_offered) - (ITEM_DOWN - 8) / 2;
+
+        if (i == MENU_FULL && !full_offered)
+            continue;
+        if ((i == MENU_DEFAULTS ? in_rows : in_list) && y >= top && y < top + ITEM_DOWN)
+            return i;
+    }
+    if (!in_rows || y < ROW_Y(0))
+        return -1;
+    for (i = 0; i < rows && i < MENU_ROWS; i++)
+        if (y < ROW_Y(i) + ROW_H) {
+            /* the key's cell from the left edge to half way between the two cells */
+            if (keys && x * 2 < CELL_X(MENU_COL_KEY, keys) + CELL_W + CELL_X(MENU_COL_CTL, keys))
+                *col = MENU_COL_KEY;
+            return i;
+        }
+    return -1;
+}

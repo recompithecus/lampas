@@ -1,0 +1,166 @@
+# The pause menu, controller mapping, full screen and quit
+
+Jeff, 2026-11-22 and 2026-11-23 ("it should open from start. The original pause should be deprecated."): the pause menu and controller mapping of Stunt Race FX in Aladdin, in Aladdin's own look, with the same
+controller picture; full screen by default with a window available; a way to quit. Start and Escape open it, in place of the
+original's pause.
+
+Jeff, 2026-11-30: the controller picture and its tags are replaced by a plain list of the controls, in the same look
+(Items, below).
+
+Jeff, 2026-12-31: laid out as cleanly as the pause menus of Chrono Trigger, FF6 and Secret of Mana ("have aladdin update its menu
+so it's more cleanly laid out"): a list at the left, the controls at the right, and a line at the foot (Items, below).
+
+## What it does
+
+- **Opening.** Start during play, where the original paused (`game/pause.c`, `PauseCheck`: full brightness, no demo, nothing
+  blocking, the cooldown run out), and Escape on any screen. Escape (or the controller's Back) or RESUME shuts it; Start confirms in it, and the press that opened it is held back until let go. The original's pause is retired: `PauseCheck` no longer freezes tasks or shows PAUSED (the `PAUSED` text layout, the frozen task states and the pause mode are not used). `PauseCheck` keeps the original's tests
+  and asks the menu to open (`menu_request`) in place of freezing the tasks and showing PAUSED.
+- **Holding the game.** While the menu is open `update` does not step the game (`system/main.c`: `menu_update` returns 1), so
+  the tasks, the frame counts and the picture stand where they were, as the original's frozen tasks left them. The sound goes
+  on: the menu queues the original's pause sound ($0E, not on level $12) and the music pause ($F3), and sends the queue itself
+  each held update (`SoundCommandSend`); it queues $F4 and sets the original's cooldown ($10) when it shuts. Buttons held as it
+  shuts reach the game only once let go (`controls_swallow`). With no menu opened the game is exactly as before.
+- **Items.** The controls list (Jeff, 2026-11-30: "Remove the controller from the pause screen and instead just have a simple
+  modern list of controls configuration with what they do and what button is mapped to them"): a row for each thing the pad
+  does in the game, GO LEFT, GO RIGHT, LOOK UP, CROUCH, then JUMP, DASH, THROW and HOVER through the buttons the options
+  screen gives them, then MENU (Start). Each row shows the key and the controller button bound to it under the headings KEY
+  and BUTTON on Windows, macOS and Linux, and the controller button alone on iOS and Android (Jeff: "Keyboard and controller
+  on platforms supporting both (Windows, Mac, Linux), otherwise just controller"; `controls_keys_listed`, by the platform the
+  game is built for, not by whether a keyboard is attached). The buttons that do nothing in the game (L, X and Select with
+  the options screen's first control type) are not listed; their keys and buttons still work and still take part in swaps.
+  With no controller connected the BUTTON column names the buttons as an Xbox controller does (the engine names the bits by
+<<<<<<<
+  those places). Under the list: RESUME; DEFAULTS (the game's own keys and buttons back); SAVE MENU (the save slots' screen,
+  SAVES.md); FULL SCREEN ON or OFF (not offered where the window cannot switch); QUIT; MUSIC ON or OFF. The items lie RESUME DEFAULTS / SAVE
+  MENU FULL SCREEN / QUIT MUSIC.
+=======
+  those places). Under the rows is DEFAULTS (the game's own keys and buttons back). The other
+  items are a list at the left, in three groups: RESUME and SAVE MENU (the save slots' screen,
+  SAVES.md); FULL SCREEN (not offered where the window cannot switch) and FILTER; QUIT. A line at the foot says what the
+  chosen item is, and how a setting stands: FULL SCREEN ON, FILTER CATHODE (BEAM SCAN).
+>>>>>>>
+- **Remapping.** Pad 1 only: the game reads one pad and pad 2's buttons do nothing in it. A cell chosen (Enter, the
+  controller's Start, or a click) asks for that cell's device alone: the KEY cell for the next key, the BUTTON cell for the
+  next button on any controller ("PRESS A KEY FOR JUMP   ESC CANCEL"; the cell reads PRESS); a press on the other device is
+  not taken. It listens only once what chose it is let go, so that Enter or Start is never taken as the binding. Escape, the controller's Back or a click cancels; so the controller's Back cannot be given to a button (Select keeps
+  it), as Escape cannot on the keyboard. A key or button another had goes to the button whose own was taken (a swap), so each
+  keeps one of each. Escape, Tab, F11 and F12 cannot be taken. Right Shift is also Select until the key is given to another
+  button.
+- **Input.** The menus' input never goes through the bindings (`controls_menu_read`): the arrows, d-pad or left stick move
+<<<<<<<
+  among the items (up and down go round a box; left and right go through a row's KEY and BUTTON cells, then over to the
+  item at the same height in the other box, and back the same way), Enter or
+=======
+  among the items (up and down the list's rows, left and right between a row's KEY and BUTTON cells, down from the last row
+  to RESUME under KEY or DEFAULTS under BUTTON, then among RESUME and DEFAULTS, SAVE MENU and FULL SCREEN, QUIT and MUSIC), Enter or
+>>>>>>>
+  the controller's Start chooses, Escape or the controller's Back goes back; a click of the pointer chooses and presses what
+  it is on (a row's cell, the nearer cell on the rest of the row, an item). The menu opens on RESUME with the KEY cell
+  current when the keyboard was used last and the BUTTON cell when a controller was. Remapping a game button cannot change a menu. Hints name the device last used: ENTER
+  and ESC on the keyboard, the controller's own labels (Xbox, PlayStation, Nintendo or generic, from the engine) otherwise;
+  never the game's buttons (Jeff, 2026-11-23).
+- **Full screen.** Full screen until the player chooses a window, then as they left it: the choice is saved, and a switch made
+  by the system's own keys (the View menu, F11, Alt+Enter) is saved too (`system/screen_mode.c`, as Stunt Race FX's
+  `display.c`). Nothing is offered where the engine cannot switch (`full_screen_switch` 0).
+- **Filter.** (Jeff, 2026-12-28.) OFF until the player chooses CATHODE or CATHODE (BEAM SCAN). CATHODE is the engine's own
+  simulated television (`nshvc_picture_shader_set`; its `docs/api.md` section 3.1): the whole picture, the menus too,
+  switched at once and put back at the next start (`system/screen_mode.c`). BEAM SCAN (Jeff, 2026-12-31) is the same filter
+  with one setting on (`nshvc_cathode_beam_scan`, nativeshvc 6.44): it draws the picture from the top down as a tube's beam
+  does. What moves is sharper with it, but some displays flicker. It needs a display at 120 Hz or more.
+  On any other, choosing it brings up "120HZ+ DISPLAY REQUIRED" in a gold frame over the menu, and after two and a half
+  seconds, or a press, the filter is CATHODE again. The next press goes on to OFF.
+  Once chosen, it reads CATHODE on a slower display and is back when the window is. Off, the engine adds nothing to the
+  picture. A save's picture is read from the window, so with the filter on each of its pixels is the mean light of its
+  window pixels (`system/saves.c`, `mean_light`), not one pixel of a line or a slot.
+- **Quit.** QUIT asks once more (it reads REALLY?; moving off it or shutting the menu undoes the ask), then saves the
+  settings and ends the run through `nshvc_quit`. Stunt Race FX's desktop menu has no quit and its items do not ask; the
+  iPhone menu quits the race at once. Here a second press is asked because the original's progress is passwords, so a quit
+  from the middle of a level loses the level.
+- **Saved.** One file, `options` in the engine's save folder (`system/settings.c`): full screen, the keys and controller
+  buttons, and the filter (0 off, 1 Cathode, 2 with the beam scan; 40 bytes, version 2). Version 1 (39 bytes, before the filter) is read with the filter off and written
+  as version 2 at the next save. A file of another size is ignored whole; bindings that are not valid are ignored. This is the first file the game
+  saves (plan decision 4 kept progress to passwords; Jeff allowed this file, 2026-11-23). Everything the game saves (this file, and the saved games and beaten-levels files on the branches that add them) goes through the engine's save API, so it all follows the folder below. The folder is the game's own, not the system's: see "Where the game saves" below.
+
+## Where the game saves
+
+In the game's own folder, never the system's (Jeff, 2026-11-23, and for the downloads 2026-12-28): the folder `saves`, beside the
+program on Windows and Linux and in `Aladdin Data` beside the app on the Mac (not inside it: writing in a signed app breaks its
+signature). The player's data is in `data` beside it. `native/setup/setup.c` finds or makes the folder before the engine starts and
+gives it the engine in `PORT_SAVEDIR`; the engine's own `save_in_game_folder` is no longer used. The fallback for a folder that cannot
+be written, the copying of older saves and the notes of the copy played last are in `release/README.md`, "Where the saves and the
+data are". `PORT_SAVEDIR`, where it is set beforehand, is used as it is, and nothing is chosen or copied.
+
+## Look
+
+The text is the game's 8 x 8 text tiles (unpack set 1, the tiles the original's options screen put at $5000), the hand is that
+screen's cursor (tiles $7E, $02-$04, $12-$14, the title menu's mark too), and the colours are the palettes that screen loaded (set $08: the gold of its
+items, the cream, the pink of its title, the glove's blue), all read from the cartridge through the data layer (the options screen itself is gone from the title menu: DEPARTURES.md section 7)
+(`pause/menu_art.c`). The frame, the boxes, the chosen row's bar and its cells are drawn from the gold's colours: the headings in
+the title's pink, the actions in gold (cream on the chosen row), each binding in cream in a cell framed in the gold's dark,
+the chosen cell framed in its light and mid, PRESS in pink while a cell asks. Stunt Race FX's controller picture
+(`SNES_controller.svg`, `pad_art.c`, `pad_glyphs.c`) is gone with the tags (2026-11-30).
+
+The title menu's second and third choices are SAVED GAMES (the save slots' screen) and LEVEL SELECT, which does nothing yet (DEPARTURES.md section 7); the pause menu is the game's only menu of settings.
+
+The save slots' screen is built from this menu's drawing kit (`menu_art.h`: panel, text, hand, box, blit) and a panel of 352 x 282, in `slot_grid.[ch]` (a reusable grid) and `save_screen.[ch]` (the slots). The text tiles are the original's, whose punctuation is not at ASCII's places; `menu_art.c` maps the marks it needs (: . , - ? ! ' ( ) = ), so a `-` (a key with no name) no longer shows the multiply sign.
+
+Not done: the password screen's flourishes (a graphic of the screen, not text) are not in the frame, and Stunt Race FX's
+blurred picture behind its panel is not used: the picture stands under a darkening.
+
+## Layout and scale
+
+The panel is 408 x 250 game pixels, or 320 x 250 where only the controller's buttons are listed (`PAUSE_W`, `PAUSE_H`). The
+save slots and the level select have 352 x 282. It is drawn at a whole number of image pixels to a game pixel (1 to 6) and laid at a whole
+number of window pixels to a game pixel where the window allows, so its pixels stay square and sharp; in a window too small
+for that it is scaled down. It does not depend on the view's shape (256 x 224 or wider): it is the window's.
+
+## Checks
+
+- `native/checks/view/same.sh` at 256x224 with no menu opened: 21 runs, 0 differ.
+- `native/checks/pause_check/hold.sh BIN`: a play run as it is and with the menu opened (Escape) and shut again at an update
+  where no key is held; the game does not step while open and the traces after it are the plain run's, update for update.
+- `pause_check menu BASE.ppm W H CHOSEN OUT.ppm [ctl]` (`pause_check.c`, built by `build.sh`): the menu over a game picture
+  in a window of a given size, the list with the default bindings; CHOSEN a row (its KEY cell, `b` its BUTTON cell, `p` asking)
+  or an item; `ctl` the list as on iOS and Android. The menu's overlays are not in the engine's `--shots` pictures, so this
+  is how the menu is seen without a window.
+- The controls list (2026-11-30, macOS arm64 Metal build, run headless): `hold.sh` exit 0, 299 updates compared, the game
+  held for 51. A scripted rebind in p0-0 (Escape at 6433, Up five times to JUMP, Enter, a controller's East button, then V;
+  Right, Enter, the C key, then the controller's North button; Escape) left `options` with B's key V and button North, X's
+  button South (the swap) and every other binding the default: the East press while the KEY cell asked and the C key while
+  the BUTTON cell asked were not taken. The pointer's hit test on the list checked at 13 points (cells, the rest of a row,
+  the gaps, a short list, the items).
+- By hand, in a window on a Mac: Escape opens it, Down and B move and choose, FULL SCREEN switched to full screen and back
+  and the saved file followed, QUIT asked then ended the program.
+<<<<<<<
+
+## Launch preferences
+
+`aladdin --help` lists the player flags. Each applies before the first update and only to this launch. The pause menu and QUIT save the player's preferences, not the temporary maps or display choice. An explicit edit in the menu is still saved. During a `--full-screen` launch, window-manager changes are local to that session unless FULL SCREEN is explicitly chosen in the menu.
+
+`--bind-key PAD=HEX` and `--bind-button PAD=HEX` use the game's binding swap rule, in argument order. PAD is B, Y, SELECT, START, UP, DOWN, LEFT, RIGHT, A, X, L or R. HEX is a Windows virtual key code on every host (`--bind-key B=56` for V), or one `NSHVC_CTL_*` bit (`--bind-button B=0008` for North). The same reserved keys as in the menu are refused. `--runahead 0|1` overrides `ALADDIN_RUNAHEAD`; the usual guards for developer tools still apply. `ALADDIN_VIEW` and the simulated-window settings are developer checks, not display preferences.
+
+**Continue** is Off by default and applies next launch. The fixed pause layout has no row for it. To switch it permanently, close the game and run `python3 native/aladdin/tools/set_continue.py /path/to/save/options on` (or `off`). If the file does not exist, save preferences once first. `--continue` or `--no-continue` wins for a single launch. Version 2 of `options` appends the saved Continue byte (0 or 1) after the bindings; version 1 still loads, with Continue off. Simply starting the game does not upgrade the file.
+
+**Music** (default On) occupies the spare right cell beside QUIT, without moving the list, hint or other items.
+Choose MUSIC to switch it and save immediately. `--music on|off` instead sets it only for this launch. The menu
+shows the effective choice; choosing MUSIC explicitly supersedes a launch override. Remaps, display edits and QUIT
+save the stored music choice, not the flag. Version 3 of `options` appends one music byte (0 off, 1 on) after the
+version-2 Continue byte; older files mean music On and are not upgraded until a save. See [SOUND.md](SOUND.md#music-preference-and-short-cues)
+for what counts as music.
+=======
+- The filter (2026-12-28, macOS arm64, engine `8026cd6`, 6.37): in a window, Escape, Down twice and Enter turned it on, and
+  the picture read back shows the menu through it; the next start had it on from its first pictures; chosen again it went off. A version 1 `options` with changed bindings
+  kept them. `same.sh` (the 16 December build on the engine before, against this one): 21 runs, 0 differ. `hold.sh` exit 0,
+  `crop_check.sh` 0 pixels differ. A save's picture taken in a window with the filter on differs from the one with it off by a
+  mean of 2.1 of 255 a channel. Windows (Direct3D 12) builds; it has not been run with the filter there, nor on Linux.
+  Run again the same day on engine `b602ec9` (6.37.1, which keeps the filter's blending of alternate dots off overlays, and so
+  off the menus' lettering): the same results, `same.sh` this time against the build on 6.37; the menu's lettering in a
+  1776 x 1332 window has 7% more contrast along the line.
+- The new layout and the beam scan (2026-12-31, macOS arm64 Metal, nativeshvc 6.44.0). Scripted runs of the
+  game with no window: every item of the list but FULL SCREEN, which has nothing to switch there, by keys, by click or by controller, a key and a button given anew and swapped, a cell left by Escape
+  and by a click, DEFAULTS, QUIT on the second choice alone, and left and right there and back from each item of the list.
+  The filter's steps on displays of 59, 60, 119 and 120 Hz (the rate made up for the test), 28 runs: the box on the slow ones
+  let run out, or left by Enter or Escape, and a saved BEAM SCAN there too. `hold.sh` exit 0, `crop_check.sh`
+  0 pixels differ. The menu hasn't been seen on a real 120 Hz display. `exact.sh` with `EXACT_MENU_SAVE=1` still presses Z in the menu, which takes
+  Enter now; with Enter in its place the traces are the same.
+>>>>>>>
